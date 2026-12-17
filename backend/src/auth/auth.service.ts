@@ -1,8 +1,6 @@
-import { Injectable, InternalServerErrorException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, Injectable, InternalServerErrorException, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
-import nodemailer from 'nodemailer';
-import { ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 
 type AdminSession = {
@@ -15,6 +13,8 @@ type AdminSession = {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(private readonly config: ConfigService, private readonly prisma: PrismaService) {}
 
   async login(email: string, password: string) {
@@ -76,18 +76,37 @@ export class AuthService {
       const code = randomBytes(4).toString('hex').toUpperCase();
       const tokenHash = createHash('sha256').update(code).digest('hex');
       await this.prisma.user.update({ where: { id: user.id }, data: { resetTokenHash: tokenHash, resetTokenExpiresAt: new Date(Date.now() + 10 * 60 * 1000), resetTokenUsedAt: null } });
-      const configuredHost = this.required('SMTP_HOST');
-      const smtpHost = configuredHost === 'smtp.test' ? 'smtp.gmail.com' : configuredHost;
-      const transporter = nodemailer.createTransport({ host: smtpHost, port: Number(this.required('SMTP_PORT')), secure: this.config.get<string>('SMTP_SECURE') === 'true', auth: { user: this.config.get<string>('SMTP_USER') ?? this.required('SMTP_USERNAME'), pass: this.config.get<string>('SMTP_PASS') ?? this.required('SMTP_PASSWORD') } });
-      await transporter.sendMail({
-        from: this.required('SMTP_FROM'),
-        to: user.email!,
-        subject: 'Código de recuperação — EJC Print',
-        text: `Olá ${user.name},\n\nRecebemos um pedido para redefinir a palavra-passe da sua conta administrativa EJC Print.\n\nCódigo de recuperação: ${code}\n\nEste código expira em 10 minutos e só pode ser usado uma vez. Se não fez este pedido, ignore este e-mail.\n\nEJC Print\nImpressão e serviços`,
-        html: `<!doctype html><html lang="pt"><body style="margin:0;background:#f5f7fa;font-family:Arial,sans-serif;color:#102a43"><div style="padding:32px 16px"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e6eaf0;border-radius:20px;overflow:hidden"><div style="background:#102a43;padding:26px 30px"><div style="font-size:25px;font-weight:800;letter-spacing:1px;color:#fff">EJC <span style="color:#45c4a1">PRINT</span></div><div style="color:#c9d8e6;font-size:13px;margin-top:6px">Impressão e serviços</div></div><div style="padding:32px 30px"><div style="color:#147d64;font-size:12px;font-weight:700;letter-spacing:1px">ÁREA ADMINISTRATIVA</div><h1 style="font-size:26px;margin:12px 0 10px;color:#102a43">Redefinir palavra-passe</h1><p style="font-size:16px;line-height:1.6;color:#627d98;margin:0 0 22px">Olá ${user.name}, recebemos um pedido para redefinir a palavra-passe da sua conta.</p><div style="background:#f0f4f8;border-radius:14px;padding:20px;text-align:center"><div style="font-size:12px;color:#627d98;text-transform:uppercase;letter-spacing:1px">Seu código de recuperação</div><div style="font-size:32px;font-weight:800;letter-spacing:6px;color:#102a43;margin-top:10px">${code}</div></div><p style="font-size:14px;line-height:1.6;color:#627d98;margin:22px 0 0">Este código expira em <strong>10 minutos</strong> e só pode ser usado uma vez.</p><p style="font-size:13px;line-height:1.6;color:#829ab1;margin:18px 0 0">Se não solicitou esta alteração, ignore este e-mail. A sua palavra-passe continuará inalterada.</p></div><div style="border-top:1px solid #e6eaf0;padding:20px 30px;color:#829ab1;font-size:12px">EJC Print · Impressão e serviços</div></div></div></body></html>`,
-      });
+      await this.enviarEmailRecuperacao(user.email!, user.name, code);
     }
     return { message: 'Se o e-mail estiver registado, receberá um código de recuperação.' };
+  }
+
+  private async enviarEmailRecuperacao(email: string, nome: string, code: string) {
+    const remetenteConfigurado = this.required('SMTP_FROM');
+    const remetente = remetenteConfigurado.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+    const senderEmail = remetente?.[2].trim() ?? remetenteConfigurado;
+    const senderName = remetente?.[1].trim().replace(/^["']|["']$/g, '') || 'EJC Print';
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        accept: 'application/json',
+        'api-key': this.required('BREVO_API_KEY'),
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        sender: { name: senderName, email: senderEmail },
+        to: [{ email, name: nome }],
+        subject: 'Código de recuperação — EJC Print',
+        textContent: `Olá ${nome},\n\nRecebemos um pedido para redefinir a palavra-passe da sua conta administrativa EJC Print.\n\nCódigo de recuperação: ${code}\n\nEste código expira em 10 minutos e só pode ser usado uma vez. Se não fez este pedido, ignore este e-mail.\n\nEJC Print\nImpressão e serviços`,
+        htmlContent: `<!doctype html><html lang="pt"><body style="margin:0;background:#f5f7fa;font-family:Arial,sans-serif;color:#102a43"><div style="padding:32px 16px"><div style="max-width:560px;margin:0 auto;background:#fff;border:1px solid #e6eaf0;border-radius:20px;overflow:hidden"><div style="background:#102a43;padding:26px 30px"><div style="font-size:25px;font-weight:800;letter-spacing:1px;color:#fff">EJC <span style="color:#45c4a1">PRINT</span></div><div style="color:#c9d8e6;font-size:13px;margin-top:6px">Impressão e serviços</div></div><div style="padding:32px 30px"><div style="color:#147d64;font-size:12px;font-weight:700;letter-spacing:1px">ÁREA ADMINISTRATIVA</div><h1 style="font-size:26px;margin:12px 0 10px;color:#102a43">Redefinir palavra-passe</h1><p style="font-size:16px;line-height:1.6;color:#627d98;margin:0 0 22px">Olá ${nome}, recebemos um pedido para redefinir a palavra-passe da sua conta.</p><div style="background:#f0f4f8;border-radius:14px;padding:20px;text-align:center"><div style="font-size:12px;color:#627d98;text-transform:uppercase;letter-spacing:1px">Seu código de recuperação</div><div style="font-size:32px;font-weight:800;letter-spacing:6px;color:#102a43;margin-top:10px">${code}</div></div><p style="font-size:14px;line-height:1.6;color:#627d98;margin:22px 0 0">Este código expira em <strong>10 minutos</strong> e só pode ser usado uma vez.</p><p style="font-size:13px;line-height:1.6;color:#829ab1;margin:18px 0 0">Se não solicitou esta alteração, ignore este e-mail. A sua palavra-passe continuará inalterada.</p></div><div style="border-top:1px solid #e6eaf0;padding:20px 30px;color:#829ab1;font-size:12px">EJC Print · Impressão e serviços</div></div></div></body></html>`,
+      }),
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!response.ok) {
+      this.logger.error(`Brevo recusou o envio do email de recuperação (HTTP ${response.status}).`);
+      throw new InternalServerErrorException('Não foi possível enviar o código de recuperação.');
+    }
   }
 
   async resetPassword(email: string, code: string, password: string) {
