@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { bloquearMaterial, bloquearMateriaisPorNome, bloquearPedido } from '../prisma/bloqueios';
 import { CreateExpenseDto } from './dto/create-expense.dto';
 import { CreateStockItemDto } from './dto/create-stock-item.dto';
 import { AdjustStockDto, ConfigureBindingCapacityDto, ConfigureInkStockDto, InitialStockCostDto, PurchaseStockDto, SetStockUnitCostDto, WasteStockDto } from './dto/stock-operation.dto';
@@ -179,6 +180,7 @@ export class InventoryService {
     }
 
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -236,6 +238,7 @@ export class InventoryService {
     const externalReference = input.externalReference.trim();
     if (!externalReference) throw new BadRequestException('Referência da operação inválida.');
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -295,6 +298,7 @@ export class InventoryService {
       throw new BadRequestException('O valor do custo inicial é inválido.');
     }
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -337,6 +341,7 @@ export class InventoryService {
       throw new BadRequestException('O custo unitário informado é inválido.');
     }
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -418,6 +423,7 @@ export class InventoryService {
     this.validateQuantityUnit('frascos', input.minimumQuantity);
 
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -545,6 +551,7 @@ export class InventoryService {
     if (input.quantity <= 0) throw new BadRequestException('A quantidade deve ser maior que zero.');
 
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearMaterial(transaction, stockItemId);
       const previous = await transaction.stockMovement.findUnique({
         where: { externalReference },
         include: { stockItem: true },
@@ -1068,6 +1075,8 @@ export class InventoryService {
     const reference = externalReference.trim();
     if (!reference) throw new BadRequestException('Referência da operação inválida.');
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearPedido(transaction, orderId);
+      await bloquearMateriaisPorNome(transaction, ['papel a4', 'a4', 'tinta-epson l3252', 'tinta epson l3252']);
       const order = await transaction.order.findUnique({
         where: { id: orderId },
         include: { payments: { where: { status: 'CONFIRMED' } } },

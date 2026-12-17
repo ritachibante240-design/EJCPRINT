@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException, 
 import { createHash, randomUUID } from 'node:crypto';
 import { basename, extname } from 'node:path';
 import { PrismaService } from '../prisma/prisma.service';
+import { bloquearPedido, bloquearPedidoDoPagamento } from '../prisma/bloqueios';
 import { ObjectStorageService } from '../storage/object-storage.service';
 @Injectable()
 export class PaymentsService {
@@ -31,6 +32,7 @@ export class PaymentsService {
     const storedProof = proof ? await this.storeProof(proof) : null;
     try {
       const result = await this.prisma.$transaction(async (transaction) => {
+        await bloquearPedido(transaction, input.orderId);
         const retry = await transaction.payment.findUnique({
           where: { externalReference: reference },
           select: { id: true, orderId: true, status: true, confirmedAt: true, rejectionReason: true },
@@ -107,6 +109,7 @@ export class PaymentsService {
     if (!externalReference) throw new BadRequestException('Referência do pagamento inválida.');
 
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearPedido(transaction, input.orderId);
       const existing = await transaction.payment.findUnique({
         where: { externalReference },
       });
@@ -243,6 +246,7 @@ export class PaymentsService {
 
   async approve(id: string, actor = 'Administrador') {
     return this.prisma.$transaction(async (transaction) => {
+      await bloquearPedidoDoPagamento(transaction, id);
       const payment = await transaction.payment.findUnique({ where: { id }, include: { order: true } });
       if (!payment) throw new NotFoundException('Pagamento não encontrado.');
       if (payment.status === 'CONFIRMED') return payment;

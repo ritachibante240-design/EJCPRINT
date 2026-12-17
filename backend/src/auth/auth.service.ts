@@ -20,8 +20,15 @@ export class AuthService {
   async login(email: string, password: string) {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
-    if (user?.role === 'ADMIN' && user.passwordHash && this.matchesPassword(password, user.passwordHash)) {
-      return this.createSession(user.id, 'ADMIN', user.sessionVersion);
+    // Assim que existe um administrador na base de dados (por exemplo, depois de uma
+    // recuperação de palavra-passe), a base de dados passa a ser a única fonte de verdade.
+    // Deixamos de aceitar a palavra-passe antiga das variáveis de ambiente, para que uma
+    // reposição de senha tenha mesmo efeito.
+    if (user?.role === 'ADMIN' && user.passwordHash) {
+      if (this.matchesPassword(password, user.passwordHash)) {
+        return this.createSession(user.id, 'ADMIN', user.sessionVersion);
+      }
+      throw new UnauthorizedException('Credenciais de administrador inválidas.');
     }
     return this.loginAdmin(email, password);
   }
@@ -51,7 +58,20 @@ export class AuthService {
 
   async requestPasswordReset(email: string) {
     const normalizedEmail = email.trim().toLowerCase();
-    const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+    let user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+    // O administrador por omissão vem das variáveis de ambiente e pode ainda não existir
+    // na base de dados. Se for esse o email, criamo-lo aqui (com a mesma palavra-passe),
+    // para que a recuperação de senha possa gerar e enviar o código.
+    if (!user && normalizedEmail === this.required('ADMIN_EMAIL').toLowerCase()) {
+      user = await this.prisma.user.create({
+        data: {
+          name: 'Administrador',
+          email: normalizedEmail,
+          passwordHash: this.required('ADMIN_PASSWORD_HASH'),
+          role: 'ADMIN',
+        },
+      });
+    }
     if (user?.role === 'ADMIN' && user.passwordHash) {
       const code = randomBytes(4).toString('hex').toUpperCase();
       const tokenHash = createHash('sha256').update(code).digest('hex');

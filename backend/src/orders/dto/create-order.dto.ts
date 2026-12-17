@@ -1,5 +1,5 @@
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Matches, MaxLength, Min } from 'class-validator';
 
 // Serviços digitais (Digitalização e Digitação): em que formato e como o cliente recebe o ficheiro.
 export const FORMATOS_ENTREGA = ['PDF', 'IMAGEM', 'WORD'] as const;
@@ -9,10 +9,15 @@ export class CreateOrderDto {
   @IsString()
   externalReference!: string;
 
+  // Sem nome ou contacto não é possível avisar o cliente quando o pedido estiver pronto.
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
   customerName!: string;
 
   @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
   customerPhone!: string;
 
   @IsString()
