@@ -102,6 +102,23 @@ export async function obterTokenAdministrador() {
   }
 }
 
+export async function criarContaAdministrador(nome: string, email: string, password: string) {
+  const api = urlApi();
+  if (!api) throw new Error('Configure EXPO_PUBLIC_API_URL para gerir administradores.');
+
+  const token = await obterTokenAdministrador();
+  if (!token) throw new Error('A sua sessão expirou. Inicie sessão novamente.');
+
+  const resposta = await fetch(`${api}/auth/admin/users`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ name: nome.trim(), email: email.trim(), password }),
+  });
+  if (!resposta.ok) throw new Error(await mensagemDaResposta(resposta));
+
+  return (await resposta.json()) as { id: string; name: string; email: string };
+}
+
 export async function terminarSessaoAdministrador() {
   await removerSessao(SESSION_KEY);
 }

@@ -1,7 +1,7 @@
-import { Body, Controller, Post, UseGuards } from '@nestjs/common';
-import { IsEmail, IsString, MinLength } from 'class-validator';
+import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { IsEmail, IsOptional, IsString, MinLength } from 'class-validator';
 import { AuthService } from './auth.service';
-import { AdminAuthGuard } from './admin-auth.guard';
+import { AdminAuthGuard, AdminAuthenticatedRequest } from './admin-auth.guard';
 import { Throttle } from '@nestjs/throttler';
 import { LimiteTentativasGuard } from './limite-tentativas.guard';
 
@@ -15,6 +15,17 @@ class AdminLoginDto {
   @IsString()
   @MinLength(8)
   password!: string;
+
+  // Código do segundo fator (app autenticadora ou de recuperação), quando ativo.
+  @IsOptional()
+  @IsString()
+  code?: string;
+}
+
+class MfaCodeDto {
+  @IsString()
+  @MinLength(6)
+  code!: string;
 }
 
 class CreateAdminUserDto {
@@ -42,14 +53,14 @@ export class AuthController {
   @Throttle({ default: { limit: 5, ttl: UM_MINUTO } })
   @Post('login')
   loginUser(@Body() body: AdminLoginDto) {
-    return this.auth.login(body.email, body.password);
+    return this.auth.login(body.email, body.password, body.code);
   }
 
   @UseGuards(LimiteTentativasGuard)
   @Throttle({ default: { limit: 5, ttl: UM_MINUTO } })
   @Post('admin/login')
   login(@Body() body: AdminLoginDto) {
-    return this.auth.loginAdmin(body.email, body.password);
+    return this.auth.login(body.email, body.password, body.code);
   }
 
   // Máx. 3 pedidos de código em 10 minutos (evita spam de e-mails).
@@ -68,5 +79,29 @@ export class AuthController {
   @Post('admin/users')
   createAdminUser(@Body() body: CreateAdminUserDto) {
     return this.auth.createAdminUser(body.name, body.email, body.password);
+  }
+
+  @UseGuards(AdminAuthGuard)
+  @Get('admin/mfa/status')
+  mfaStatus(@Req() req: AdminAuthenticatedRequest) {
+    return this.auth.estadoMfa(req.adminActor!);
+  }
+
+  @UseGuards(AdminAuthGuard)
+  @Post('admin/mfa/setup')
+  mfaSetup(@Req() req: AdminAuthenticatedRequest) {
+    return this.auth.iniciarConfiguracaoMfa(req.adminActor!);
+  }
+
+  @UseGuards(AdminAuthGuard)
+  @Post('admin/mfa/enable')
+  mfaEnable(@Req() req: AdminAuthenticatedRequest, @Body() body: MfaCodeDto) {
+    return this.auth.ativarMfa(req.adminActor!, body.code);
+  }
+
+  @UseGuards(AdminAuthGuard)
+  @Post('admin/mfa/disable')
+  mfaDisable(@Req() req: AdminAuthenticatedRequest, @Body() body: MfaCodeDto) {
+    return this.auth.desativarMfa(req.adminActor!, body.code);
   }
 }

@@ -1,7 +1,8 @@
-import { ConflictException, Injectable, InternalServerErrorException, Logger, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, InternalServerErrorException, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { construirOtpauthUri, gerarSegredoTotp, verificarCodigoTotp } from './totp';
 
 type AdminSession = {
   sub: string;
@@ -17,7 +18,7 @@ export class AuthService {
 
   constructor(private readonly config: ConfigService, private readonly prisma: PrismaService) {}
 
-  async login(email: string, password: string) {
+  async login(email: string, password: string, code?: string) {
     const normalizedEmail = email.trim().toLowerCase();
     const user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     // Assim que existe um administrador na base de dados (por exemplo, depois de uma
@@ -25,10 +26,15 @@ export class AuthService {
     // Deixamos de aceitar a palavra-passe antiga das variáveis de ambiente, para que uma
     // reposição de senha tenha mesmo efeito.
     if (user?.role === 'ADMIN' && user.passwordHash) {
-      if (this.matchesPassword(password, user.passwordHash)) {
-        return this.createSession(user.id, 'ADMIN', user.sessionVersion);
+      if (!this.matchesPassword(password, user.passwordHash)) {
+        throw new UnauthorizedException('Credenciais de administrador inválidas.');
       }
-      throw new UnauthorizedException('Credenciais de administrador inválidas.');
+      // Segundo fator: se estiver ativo, a palavra-passe sozinha não basta.
+      if (user.mfaEnabled) {
+        if (!code) return { mfaRequired: true as const };
+        await this.verificarSegundoFator(user, code);
+      }
+      return this.createSession(user.id, 'ADMIN', user.sessionVersion);
     }
     return this.loginAdmin(email, password);
   }
@@ -57,21 +63,10 @@ export class AuthService {
   }
 
   async requestPasswordReset(email: string) {
-    const normalizedEmail = email.trim().toLowerCase();
-    let user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
     // O administrador por omissão vem das variáveis de ambiente e pode ainda não existir
-    // na base de dados. Se for esse o email, criamo-lo aqui (com a mesma palavra-passe),
-    // para que a recuperação de senha possa gerar e enviar o código.
-    if (!user && normalizedEmail === this.required('ADMIN_EMAIL').toLowerCase()) {
-      user = await this.prisma.user.create({
-        data: {
-          name: 'Administrador',
-          email: normalizedEmail,
-          passwordHash: this.required('ADMIN_PASSWORD_HASH'),
-          role: 'ADMIN',
-        },
-      });
-    }
+    // na base de dados. garantirAdminNaBaseDeDados cria-o se for esse o email, para que a
+    // recuperação de senha (e o MFA) tenham onde guardar os dados.
+    const user = await this.garantirAdminNaBaseDeDados(email);
     if (user?.role === 'ADMIN' && user.passwordHash) {
       const code = randomBytes(4).toString('hex').toUpperCase();
       const tokenHash = createHash('sha256').update(code).digest('hex');
@@ -115,6 +110,114 @@ export class AuthService {
     if (!user || user.role !== 'ADMIN' || !user.resetTokenHash || user.resetTokenHash !== hash || !user.resetTokenExpiresAt || user.resetTokenExpiresAt < new Date() || user.resetTokenUsedAt) throw new UnauthorizedException('Código inválido ou expirado.');
     await this.prisma.user.update({ where: { id: user.id }, data: { passwordHash: this.hashPassword(password), sessionVersion: { increment: 1 }, resetTokenHash: null, resetTokenExpiresAt: null, resetTokenUsedAt: new Date() } });
     return { message: 'Palavra-passe redefinida. Faça login novamente.' };
+  }
+
+  // Garante que existe um registo de administrador na base de dados para este email.
+  // O administrador por variáveis de ambiente pode ainda não ter registo; se for esse o
+  // email, é criado aqui (com a mesma palavra-passe). Devolve null se não for admin.
+  private async garantirAdminNaBaseDeDados(email: string) {
+    const normalizedEmail = email.trim().toLowerCase();
+    let user = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (!user && normalizedEmail === this.required('ADMIN_EMAIL').toLowerCase()) {
+      user = await this.prisma.user.create({
+        data: { name: 'Administrador', email: normalizedEmail, passwordHash: this.required('ADMIN_PASSWORD_HASH'), role: 'ADMIN' },
+      });
+    }
+    return user;
+  }
+
+  // Resolve o administrador a partir do "actor" da sessão (id do utilizador, ou email
+  // no caso do administrador por variáveis de ambiente).
+  private async adminDaSessao(actor: string) {
+    const user = actor.includes('@')
+      ? await this.garantirAdminNaBaseDeDados(actor)
+      : await this.prisma.user.findUnique({ where: { id: actor } });
+    if (!user || user.role !== 'ADMIN') throw new UnauthorizedException('Sessão de administrador inválida.');
+    return user;
+  }
+
+  async estadoMfa(actor: string) {
+    const user = await this.adminDaSessao(actor);
+    return { enabled: user.mfaEnabled };
+  }
+
+  // Passo 1 de ativação: gera um segredo pendente e devolve-o (mais o otpauth URI) para
+  // o administrador o adicionar na app autenticadora. Só fica ativo depois de confirmar.
+  async iniciarConfiguracaoMfa(actor: string) {
+    const user = await this.adminDaSessao(actor);
+    const segredo = gerarSegredoTotp();
+    await this.prisma.user.update({ where: { id: user.id }, data: { mfaPendingSecret: segredo } });
+    return { secret: segredo, otpauthUri: construirOtpauthUri(segredo, user.email ?? 'admin', 'EJC Print') };
+  }
+
+  // Passo 2 de ativação: confirma um código da app, ativa o MFA e devolve os códigos de
+  // recuperação (mostrados uma única vez; guardamos apenas os seus hashes).
+  async ativarMfa(actor: string, code: string) {
+    const user = await this.adminDaSessao(actor);
+    if (!user.mfaPendingSecret) throw new BadRequestException('Comece por gerar o código de configuração.');
+    if (!verificarCodigoTotp(user.mfaPendingSecret, code)) {
+      throw new UnauthorizedException('Código inválido. Confirme a hora do telemóvel e tente de novo.');
+    }
+    const codigosRecuperacao = this.gerarCodigosRecuperacao();
+    const hashes = codigosRecuperacao.map((c) => createHash('sha256').update(c.replace(/[^A-Z0-9]/g, '')).digest('hex'));
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaSecret: user.mfaPendingSecret, mfaPendingSecret: null, mfaEnabled: true, mfaRecoveryCodes: JSON.stringify(hashes) },
+    });
+    return { recoveryCodes: codigosRecuperacao };
+  }
+
+  // Desativa o MFA, exigindo um código válido (da app ou de recuperação) para o fazer.
+  async desativarMfa(actor: string, code: string) {
+    const user = await this.adminDaSessao(actor);
+    if (!user.mfaEnabled || !user.mfaSecret) throw new BadRequestException('O segundo fator não está ativo.');
+    const codigoApp = verificarCodigoTotp(user.mfaSecret, code);
+    const codigoRecuperacao = this.listaRecuperacao(user).includes(this.hashRecuperacao(code));
+    if (!codigoApp && !codigoRecuperacao) throw new UnauthorizedException('Código de verificação inválido.');
+    await this.prisma.user.update({
+      where: { id: user.id },
+      data: { mfaEnabled: false, mfaSecret: null, mfaPendingSecret: null, mfaRecoveryCodes: null },
+    });
+    return { message: 'Segundo fator desativado.' };
+  }
+
+  // Verifica o segundo fator no login: código da app, ou um código de recuperação de uso
+  // único (que é removido depois de usado).
+  private async verificarSegundoFator(
+    user: { id: string; mfaSecret: string | null; mfaRecoveryCodes: string | null },
+    code: string,
+  ): Promise<void> {
+    if (user.mfaSecret && verificarCodigoTotp(user.mfaSecret, code)) return;
+    const lista = this.listaRecuperacao(user);
+    const hash = this.hashRecuperacao(code);
+    const indice = lista.indexOf(hash);
+    if (indice !== -1) {
+      lista.splice(indice, 1);
+      await this.prisma.user.update({ where: { id: user.id }, data: { mfaRecoveryCodes: JSON.stringify(lista) } });
+      return;
+    }
+    throw new UnauthorizedException('Código de verificação inválido.');
+  }
+
+  private gerarCodigosRecuperacao(): string[] {
+    return Array.from({ length: 8 }, () => {
+      const bruto = randomBytes(5).toString('hex').toUpperCase();
+      return `${bruto.slice(0, 5)}-${bruto.slice(5)}`;
+    });
+  }
+
+  private hashRecuperacao(code: string): string {
+    return createHash('sha256').update(code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')).digest('hex');
+  }
+
+  private listaRecuperacao(user: { mfaRecoveryCodes: string | null }): string[] {
+    if (!user.mfaRecoveryCodes) return [];
+    try {
+      const lista = JSON.parse(user.mfaRecoveryCodes) as unknown;
+      return Array.isArray(lista) ? (lista as string[]) : [];
+    } catch {
+      return [];
+    }
   }
 
   private createSession(sub: string, role: 'ADMIN', sessionVersion = 0) {
