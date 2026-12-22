@@ -54,3 +54,4 @@ dist-test/
 test-results/
 playwright-report/
 tests/web/.ficheiros/
+Claude outputs/
