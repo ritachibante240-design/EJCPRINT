@@ -38,13 +38,78 @@ executar('npx', ['expo', 'export', '-p', 'web', '--output-dir', 'dist'], {
 // cada publicação, por isso reinserimos a meta tag aqui. Não remover: o Google exige
 // que ela continue no site mesmo depois de verificado.
 const metaGoogle =
-  '<meta name="google-site-verification" content="6CX4VF_Y9Tndd2fZ5J4xA3ubU5utjrgNE_SZl0WAhSc" />';
+  '<meta name="google-site-verification" content="90Vs7w5_qHny-_qOUvtR800MdicFVQbLNZyyAHzSPuk" />';
+
+// Open Graph / Twitter: preview (logótipo, título e descrição) quando o link é
+// partilhado no WhatsApp, Facebook, etc. O Expo regenera o index.html a cada
+// publicação, por isso reinserimos aqui. A imagem /og-image.png vem da pasta public/.
+const siteUrl = 'https://ejcprint-mz.vercel.app';
+const ogTitle = 'EJCPrint | Impressão, Cópias, Encadernação e Digitalização';
+const ogDescricao =
+  'A EJCPrint oferece impressão, cópias, encadernação e digitalização. Faça o seu pedido online e acompanhe o estado do serviço.';
+const metaOpenGraph = [
+  `<meta property="og:type" content="website" />`,
+  `<meta property="og:site_name" content="EJCPrint" />`,
+  `<meta property="og:locale" content="pt_PT" />`,
+  `<meta property="og:url" content="${siteUrl}/" />`,
+  `<meta property="og:title" content="${ogTitle}" />`,
+  `<meta property="og:description" content="${ogDescricao}" />`,
+  `<meta property="og:image" content="${siteUrl}/og-image.png" />`,
+  `<meta property="og:image:width" content="1200" />`,
+  `<meta property="og:image:height" content="630" />`,
+  `<meta name="twitter:card" content="summary_large_image" />`,
+  `<meta name="twitter:title" content="${ogTitle}" />`,
+  `<meta name="twitter:description" content="${ogDescricao}" />`,
+  `<meta name="twitter:image" content="${siteUrl}/og-image.png" />`,
+  `<link rel="canonical" href="${siteUrl}/" />`,
+].join('');
+
+// Ícone do site (favicon) para os motores de pesquisa e o separador do navegador.
+// Sem estas etiquetas, o Bing/Google mostram o ícone genérico do domínio (vercel.app)
+// em vez do logótipo da EJCPrint. Os ficheiros vêm da pasta public/.
+const metaIcones = [
+  `<link rel="icon" href="/favicon.ico" sizes="48x48" />`,
+  `<link rel="icon" type="image/png" href="/icon.png" sizes="512x512" />`,
+  `<link rel="apple-touch-icon" href="/icon.png" />`,
+].join('');
 const caminhoIndex = join('dist', 'index.html');
 if (existsSync(caminhoIndex)) {
-  const html = readFileSync(caminhoIndex, 'utf8');
+  let html = readFileSync(caminhoIndex, 'utf8');
+  let htmlAtualizado = false;
   if (!html.includes('google-site-verification')) {
-    writeFileSync(caminhoIndex, html.replace('</head>', `${metaGoogle}</head>`));
-    console.log('\nMeta tag de verificação do Google adicionada a dist/index.html.');
+    html = html.replace('</head>', `${metaGoogle}</head>`);
+    htmlAtualizado = true;
+  }
+  if (!html.includes('property="og:title"')) {
+    html = html.replace('</head>', `${metaOpenGraph}</head>`);
+    htmlAtualizado = true;
+  }
+  if (!html.includes('rel="apple-touch-icon"')) {
+    html = html.replace('</head>', `${metaIcones}</head>`);
+    htmlAtualizado = true;
+  }
+
+  const rootVazio = '<div id="root"></div>';
+  const fallbackSeo =
+    '<div id="root"><main id="seo-fallback">' +
+    '<h1>Serviços de impressão, cópias e digitalização</h1>' +
+    '<p>A EJCPrint oferece impressão, cópias, encadernação e digitalização. Faça o seu pedido online e acompanhe o estado do serviço.</p>' +
+    '</main></div>';
+  if (!html.includes('id="seo-fallback"')) {
+    if (!html.includes(rootVazio)) {
+      throw new Error('Não foi possível encontrar o elemento raiz para adicionar o conteúdo SEO.');
+    }
+    html = html.replace(rootVazio, fallbackSeo);
+    html = html.replace(
+      '</style>',
+      '#seo-fallback { box-sizing: border-box; width: 100%; min-height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 24px; background: #F5F7FA; color: #102A43; font-family: system-ui, sans-serif; } #seo-fallback h1 { max-width: 48rem; margin: 0 0 12px; font-size: clamp(2rem, 5vw, 3rem); line-height: 1.15; } #seo-fallback p { max-width: 42rem; margin: 0; color: #486581; font-size: 1.125rem; line-height: 1.6; }</style>',
+    );
+    htmlAtualizado = true;
+  }
+
+  if (htmlAtualizado) {
+    writeFileSync(caminhoIndex, html);
+    console.log('\nMetadados e conteúdo SEO inicial preparados em dist/index.html.');
   }
 }
 
@@ -89,7 +154,18 @@ console.log(`\nConfirmado: o site usa ${apiUrl}`);
 
 writeFileSync(
   join('dist', 'vercel.json'),
-  JSON.stringify({ rewrites: [{ source: '/(.*)', destination: '/index.html' }] }, null, 2),
+  JSON.stringify({
+    rewrites: [{ source: '/(.*)', destination: '/index.html' }],
+    headers: [
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'Cross-Origin-Embedder-Policy', value: 'credentialless' },
+          { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+        ],
+      },
+    ],
+  }, null, 2),
 );
 console.log('\nCriado dist/vercel.json');
 

@@ -1,7 +1,9 @@
 import React from 'react';
+import type { ComponentType } from 'react';
 import { colors, fontWeights } from '../theme';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import DatabaseGate from '../components/DatabaseGate';
 
 import InicioScreen from '../screens/cliente/InicioScreen';
 import ServicosScreen from '../screens/cliente/ServicosScreen';
@@ -20,6 +22,27 @@ import RecuperarPasswordScreen from '../screens/admin/RecuperarPasswordScreen';
 import AcessoScreen from '../screens/AcessoScreen';
 
 const Stack = createNativeStackNavigator();
+
+function withDatabase(Screen: ComponentType<any>) {
+  return function DatabaseScreen(props: any) {
+    return (
+      <DatabaseGate>
+        <Screen {...props} />
+      </DatabaseGate>
+    );
+  };
+}
+
+const NovoPedidoComBanco = withDatabase(NovoPedidoScreen);
+const MeusPedidosComBanco = withDatabase(MeusPedidosScreen);
+const PagamentoClienteComBanco = withDatabase(PagamentoClienteScreen);
+const AdminTabsComBanco = withDatabase(AdminTabs);
+const PedidosComBanco = withDatabase(PedidosScreen);
+const VendasComBanco = withDatabase(VendasScreen);
+const DespesasComBanco = withDatabase(DespesasScreen);
+const StockComBanco = withDatabase(StockScreen);
+const PagamentosPendentesComBanco = withDatabase(PagamentosPendentesScreen);
+const HistoricoAdminComBanco = withDatabase(HistoricoAdminScreen);
 
 export default function AppNavigator() {
   return (
@@ -48,14 +71,14 @@ export default function AppNavigator() {
 
         <Stack.Screen
           name="NovoPedido"
-          component={NovoPedidoScreen}
+          component={NovoPedidoComBanco}
           options={{ title: 'Novo Pedido' }}
         />
 
         <Stack.Screen
           name="MeusPedidos"
-          component={MeusPedidosScreen}
-          options={{ title: 'Meus Pedidos' }}
+          component={MeusPedidosComBanco}
+          options={{ title: 'Meus Pedidos', headerShown: false }}
         />
 
         <Stack.Screen
@@ -63,35 +86,35 @@ export default function AppNavigator() {
           component={LoginAdministradorScreen}
           options={{ title: 'EJC Print', headerShown: false }}
         />
-        <Stack.Screen name="RecuperarPassword" component={RecuperarPasswordScreen} options={{ title: 'EJC Print' }} />
-        <Stack.Screen name="Dashboard" component={AdminTabs} options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="RecuperarPassword" component={RecuperarPasswordScreen} options={{ title: 'EJC Print', headerShown: false }} />
+        <Stack.Screen name="Dashboard" component={AdminTabsComBanco} options={{ headerShown: false, gestureEnabled: false }} />
 
         <Stack.Screen
           name="PedidosAdmin"
-          component={PedidosScreen}
+          component={PedidosComBanco}
           options={{ title: 'Gestão de Pedidos' }}
         />
 
         <Stack.Screen
           name="Vendas"
-          component={VendasScreen}
+          component={VendasComBanco}
           options={{ title: 'Vendas e Pagamentos' }}
         />
 
         <Stack.Screen
           name="Despesas"
-          component={DespesasScreen}
+          component={DespesasComBanco}
           options={{ title: 'Despesas' }}
         />
 
         <Stack.Screen
           name="Stock"
-          component={StockScreen}
+          component={StockComBanco}
           options={{ title: 'Gestão de Stock' }}
         />
-        <Stack.Screen name="PagamentoCliente" component={PagamentoClienteScreen} options={{ title: 'Pagamento do pedido' }} />
-        <Stack.Screen name="PagamentosPendentes" component={PagamentosPendentesScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="HistoricoAdmin" component={HistoricoAdminScreen} options={{ title: 'Histórico de alterações' }} />
+        <Stack.Screen name="PagamentoCliente" component={PagamentoClienteComBanco} options={{ title: 'Pagamento do pedido' }} />
+        <Stack.Screen name="PagamentosPendentes" component={PagamentosPendentesComBanco} options={{ headerShown: false }} />
+        <Stack.Screen name="HistoricoAdmin" component={HistoricoAdminComBanco} options={{ title: 'Histórico de alterações' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

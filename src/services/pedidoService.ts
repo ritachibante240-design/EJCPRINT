@@ -3,6 +3,8 @@ import { calcularImpressao } from '../utils/calcularImpressao';
 import { sincronizarPedidoLocal } from './sincronizacaoPedidoService';
 import { obterTokenAdministrador } from './adminAuthService';
 import { ehServicoDigital, type FormaEntrega, type FormatoEntrega } from '../utils/servicos';
+import { obterUrlApi } from '../utils/api';
+import { ESTADO_REMOTO_PARA_LOCAL, ehEstadoPedidoRemoto, estadoLocalDoRemoto, estadoRemotoDoLocal } from '../utils/estadoPedidoRemoto';
 
 export type NovoPedido = {
   cliente: string;
@@ -117,14 +119,6 @@ const proximosEstados: Record<string, string> = {
   'Pronto para levantamento': 'Entregue',
 };
 
-const estadosRemotosParaLocal: Record<string, string> = {
-  RECEIVED: 'Pedido recebido',
-  PREPARING: 'Em preparação',
-  PRINTING: 'Em impressão',
-  READY_FOR_PICKUP: 'Pronto para levantamento',
-  DELIVERED: 'Entregue',
-  CANCELLED: 'Cancelado',
-};
 
 export async function criarPedido(pedido: NovoPedido) {
   const calculo = calcularImpressao(
@@ -178,76 +172,74 @@ export async function criarPedido(pedido: NovoPedido) {
     throw new Error('Os dados do pedido são inválidos.');
   }
 
-  // Primeiro criamos o pedido para obter o ID automático.
-  const resultado = await db.runAsync(
-    `
-      INSERT INTO pedidos (
-        numero,
-        cliente,
-        contacto,
-        servico,
-        instrucoes,
-        preco_unitario,
-        quantidade,
-        total,
-        documento_nome,
-        documento_uri,
-        estado,
-        data_criacao,
-        numero_paginas,
-        numero_copias,
-        frente_verso,
-        folhas_necessarias,
-        tipo_encadernacao,
-        preco_encadernacao,
-        formato_entrega,
-        forma_entrega,
-        intervalo_paginas,
-        paginas_cores,
-        numero_paginas_cores,
-        preco_cor
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-    null,
-    pedido.cliente,
-    pedido.contacto,
-    pedido.servico,
-    pedido.instrucoes?.trim() || null,
-    pedido.precoUnitario,
-    pedido.quantidade,
-    totalCentavosCalculado / 100,
-    pedido.documentoNome ?? null,
-    pedido.documentoUri ?? null,
-    'Pedido recebido',
-    new Date().toISOString(),
-    pedido.numeroPaginas,
-    pedido.numeroCopias,
-    pedido.frenteVerso ? 1 : 0,
-    calculo.totalFolhas,
-    pedido.tipoEncadernacao ?? 'SEM_ENCADERNACAO',
-    precoEncadernacao,
-    servicoDigital ? pedido.formatoEntrega ?? null : null,
-    servicoDigital ? pedido.formaEntrega ?? null : null,
-    pedido.intervaloPaginas ?? null,
-    numeroPaginasCores > 0 ? pedido.paginasCores!.trim() : null,
-    numeroPaginasCores,
-    precoCor
-  );
-
-  const id = resultado.lastInsertRowId;
-
-  const numero = `EJC-${String(id).padStart(4, '0')}`;
-
-  await db.runAsync(
-    `
-      UPDATE pedidos
-      SET numero = ?
-      WHERE id = ?
-    `,
-    numero,
-    id
-  );
+  // Pedido, número e chave de sincronização são gravados juntos: se a app fechar
+  // a meio, não fica nenhum pedido sem número.
+  let id = 0;
+  await executarTransacaoLocal(async (transaction) => {
+    const resultado = await transaction.runAsync(
+      `
+        INSERT INTO pedidos (
+          numero,
+          cliente,
+          contacto,
+          servico,
+          instrucoes,
+          preco_unitario,
+          quantidade,
+          total,
+          documento_nome,
+          documento_uri,
+          estado,
+          data_criacao,
+          numero_paginas,
+          numero_copias,
+          frente_verso,
+          folhas_necessarias,
+          tipo_encadernacao,
+          preco_encadernacao,
+          formato_entrega,
+          forma_entrega,
+          intervalo_paginas,
+          paginas_cores,
+          numero_paginas_cores,
+          preco_cor
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `,
+      null,
+      pedido.cliente,
+      pedido.contacto,
+      pedido.servico,
+      pedido.instrucoes?.trim() || null,
+      pedido.precoUnitario,
+      pedido.quantidade,
+      totalCentavosCalculado / 100,
+      pedido.documentoNome ?? null,
+      pedido.documentoUri ?? null,
+      'Pedido recebido',
+      new Date().toISOString(),
+      pedido.numeroPaginas,
+      pedido.numeroCopias,
+      pedido.frenteVerso ? 1 : 0,
+      // Digitalização/digitação não gastam papel: guardar 0, como a validação acima exige.
+      folhasNecessariasCalculadas,
+      pedido.tipoEncadernacao ?? 'SEM_ENCADERNACAO',
+      precoEncadernacao,
+      servicoDigital ? pedido.formatoEntrega ?? null : null,
+      servicoDigital ? pedido.formaEntrega ?? null : null,
+      pedido.intervaloPaginas ?? null,
+      numeroPaginasCores > 0 ? pedido.paginasCores!.trim() : null,
+      numeroPaginasCores,
+      precoCor
+    );
+    id = resultado.lastInsertRowId;
+    await transaction.runAsync(
+      'UPDATE pedidos SET numero = ?, sync_chave = ? WHERE id = ?',
+      `EJC-${String(id).padStart(4, '0')}`,
+      `pedido-${id}-${Date.now()}`,
+      id
+    );
+  });
 
   const pedidoCriado = await db.getFirstAsync<Pedido>(
     'SELECT * FROM pedidos WHERE id = ?',
@@ -256,13 +248,6 @@ export async function criarPedido(pedido: NovoPedido) {
   if (!pedidoCriado) {
     throw new Error('Não foi possível obter o pedido criado.');
   }
-  const syncChave = `pedido-${pedidoCriado.id}-${Date.now()}`;
-  await db.runAsync(
-    'UPDATE pedidos SET sync_chave = ? WHERE id = ?',
-    syncChave,
-    pedidoCriado.id
-  );
-  pedidoCriado.sync_chave = syncChave;
   void sincronizarPedidoLocal(pedidoCriado).catch(() => undefined);
   return pedidoCriado;
 }
@@ -287,7 +272,7 @@ export async function atualizarEstadoPedido(
     throw new Error('O pedido ainda não está no servidor. Ligue à Internet e atualize a lista antes de alterar o estado.');
   }
 
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) throw new Error('A URL do backend não está configurada.');
   const token = await obterTokenAdministrador();
   if (!token) throw new Error('Inicie sessão como administrador para alterar o estado do pedido.');
@@ -305,7 +290,7 @@ export async function atualizarEstadoPedido(
       : `API respondeu ${estadoResponse.status} ao confirmar o estado do pedido.`);
   }
 
-  const estadoServidor = estadoBody?.status ? estadosRemotosParaLocal[estadoBody.status] : undefined;
+  const estadoServidor = estadoLocalDoRemoto(estadoBody?.status);
   if (!estadoServidor) throw new Error('O servidor retornou um estado de pedido inválido.');
   if (estadoServidor !== pedido.estado) {
     await executarTransacaoLocal(async (transaction) => {
@@ -329,8 +314,7 @@ export async function atualizarEstadoPedido(
     throw new Error('Inicie a impressão para reservar o papel no stock.');
   }
 
-  const status = Object.entries(estadosRemotosParaLocal)
-    .find(([, estado]) => estado === novoEstado)?.[0];
+  const status = estadoRemotoDoLocal(novoEstado);
   if (!status) throw new Error(`Estado de pedido não suportado: ${novoEstado}.`);
 
   const response = await fetch(`${apiUrl}/orders/${encodeURIComponent(pedido.remoto_id)}/status`, {
@@ -349,7 +333,7 @@ export async function atualizarEstadoPedido(
     throw new Error(typeof body?.message === 'string' ? body.message : `API respondeu ${response.status}.`);
   }
 
-  const estadoConfirmado = body?.status ? estadosRemotosParaLocal[body.status] : undefined;
+  const estadoConfirmado = estadoLocalDoRemoto(body?.status);
   if (estadoConfirmado !== novoEstado) {
     throw new Error('O servidor não confirmou a alteração de estado esperada. Atualize a lista e tente novamente.');
   }
@@ -372,7 +356,7 @@ export async function anonimizarPedido(id: number) {
     throw new Error('O pedido ainda não está sincronizado com o servidor. Atualize a lista e tente novamente.');
   }
 
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) throw new Error('A URL do backend não está configurada.');
   const token = await obterTokenAdministrador();
   if (!token) throw new Error('Inicie sessão como administrador para anonimizar o pedido.');
@@ -394,7 +378,7 @@ export async function anonimizarPedido(id: number) {
     throw new Error('O servidor não confirmou a anonimização esperada. Atualize a lista antes de tentar novamente.');
   }
 
-  const estado = estadosRemotosParaLocal[body.status];
+  const estado = estadoLocalDoRemoto(body.status);
   if (!estado) throw new Error('O servidor retornou um estado de pedido inválido.');
   await executarTransacaoLocal(async (transaction) => {
     await transaction.runAsync(
@@ -456,19 +440,11 @@ export async function iniciarImpressao(
     throw new Error('O pedido ainda não está sincronizado com o backend. Verifique a ligação e tente novamente.');
   }
 
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) throw new Error('A URL do backend não está configurada.');
   const token = await obterTokenAdministrador();
   if (!token) throw new Error('Inicie sessão como administrador para iniciar a impressão.');
 
-  const estadosLocais: Record<string, string> = {
-    RECEIVED: 'Pedido recebido',
-    PREPARING: 'Em preparação',
-    PRINTING: 'Em impressão',
-    READY_FOR_PICKUP: 'Pronto para levantamento',
-    DELIVERED: 'Entregue',
-    CANCELLED: 'Cancelado',
-  };
   const estadoResponse = await fetch(`${apiUrl}/orders/${encodeURIComponent(pedido.remoto_id)}`, {
     headers: { Authorization: `Bearer ${token}` },
   });
@@ -483,11 +459,11 @@ export async function iniciarImpressao(
     throw new Error(message);
   }
   const estadoRemoto = estadoBody?.status;
-  if (!estadoRemoto || !Object.prototype.hasOwnProperty.call(estadosLocais, estadoRemoto)) {
+  if (!ehEstadoPedidoRemoto(estadoRemoto)) {
     throw new Error('O servidor retornou um estado de pedido inválido.');
   }
   if (estadoRemoto !== 'PREPARING' && estadoRemoto !== 'PRINTING') {
-    const estadoAtual = estadosLocais[estadoRemoto];
+    const estadoAtual = ESTADO_REMOTO_PARA_LOCAL[estadoRemoto];
     await executarTransacaoLocal(async (transaction) => {
       await transaction.runAsync(
         `UPDATE pedidos
@@ -554,7 +530,7 @@ export async function iniciarEncadernacao(pedidoId: number, spiralStockItemId: s
   if (!pedido.remoto_id) {
     throw new Error('O pedido ainda não está sincronizado com o backend. Atualize a lista e tente novamente.');
   }
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) throw new Error('A URL do backend não está configurada.');
   const token = await obterTokenAdministrador();
   if (!token) throw new Error('Inicie sessão como administrador para iniciar a encadernação.');
@@ -630,7 +606,7 @@ type ResumoRemotoPedidos = {
 };
 
 async function obterResumoRemotoPedidos(period = 'GERAL') {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) return null;
   const token = await obterTokenAdministrador();
   if (!token) throw new Error('Inicie sessão como administrador para consultar os resumos online.');

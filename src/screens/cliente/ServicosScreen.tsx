@@ -1,121 +1,218 @@
 import React from 'react';
-import { colors, fontWeights, radii, spacing } from '../../theme';
-import { Image, Pressable, ScrollView, View, Text, StyleSheet } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Image, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { colors } from '../../theme';
 import { useResponsiveContent } from '../../hooks/useResponsive';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import BarraCliente from '../../components/BarraCliente';
+
+type NomeIcone = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+// Mesma linguagem visual dos ecrãs de acesso: títulos em Fraunces e ícones
+// da família Material Community.
+const FONTE_TITULO = 'FrauncesSemiBold';
+const LOGO = require('../../../assets/ejc-print-logo.png');
+
+const GRUPOS: {
+  titulo: string;
+  itens: { id: string; titulo: string; icone: NomeIcone; preco: string; unidade: string; descricao: string }[];
+}[] = [
+  {
+    titulo: 'Impressão e cópias',
+    itens: [
+      {
+        id: 'impressao-pb',
+        titulo: 'Impressão P/B',
+        icone: 'printer-outline',
+        preco: '3 MT',
+        unidade: '/ página',
+        descricao: 'Envia o documento (PDF ou Word) e imprimimos a preto e branco.',
+      },
+      {
+        id: 'fotocopia-pb',
+        titulo: 'Fotocópia P/B',
+        icone: 'file-multiple-outline',
+        preco: '2 MT',
+        unidade: '/ página',
+        descricao: 'Traz o papel à papelaria e fazemos cópias a preto e branco.',
+      },
+      {
+        id: 'colorida-simples',
+        titulo: 'Colorida simples',
+        icone: 'palette-outline',
+        preco: '5 MT',
+        unidade: '/ página',
+        descricao: 'Impressão a cores de texto, títulos, tabelas e gráficos simples.',
+      },
+      {
+        id: 'colorida-imagens',
+        titulo: 'Colorida com imagens',
+        icone: 'image-outline',
+        preco: '10 MT',
+        unidade: '/ página',
+        descricao: 'Impressão a cores de páginas com fotografias ou imagens grandes.',
+      },
+    ],
+  },
+  {
+    titulo: 'Outros serviços',
+    itens: [
+      {
+        id: 'digitalizacao',
+        titulo: 'Digitalização',
+        icone: 'scanner',
+        preco: '15 MT',
+        unidade: '/ página',
+        descricao:
+          'Passamos o seu papel (BI, certificado, documento assinado) para PDF ou imagem. Traga o original.',
+      },
+      {
+        id: 'digitacao',
+        titulo: 'Digitação',
+        icone: 'file-document-edit-outline',
+        preco: '15 MT',
+        unidade: '/ página',
+        descricao:
+          'Escrevemos o seu texto no computador (carta, requerimento, trabalho) e entregamos em PDF ou Word.',
+      },
+    ],
+  },
+];
 
 export default function ServicosScreen({ navigation }: any) {
   const { isDesktop } = useResponsiveContent(20);
-  const insets = useSafeAreaInsets();
+
   return (
-    <View style={styles.screen}>
-      <ScrollView style={styles.container} contentContainerStyle={[styles.content, isDesktop && { maxWidth: 900, width: '100%', alignSelf: 'center' }]} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}><View><Image source={require('../../../assets/ejc-print-logo.png')} style={styles.logoImage} resizeMode="contain" /><Text style={styles.subtitle}>Impressão e serviços</Text></View><Ionicons name="pricetag-outline" size={30} color={colors.brand} /></View>
-      <Text style={styles.title}>Serviços</Text>
-      <Text style={styles.description}>Escolha o serviço que precisa.</Text>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="print-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Impressão P/B</Text><Text style={styles.price}>3 MT / página</Text><Text style={styles.descricao}>Envia o documento (PDF ou Word) e imprimimos a preto e branco.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="copy-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Fotocópia P/B</Text><Text style={styles.price}>2 MT / página</Text><Text style={styles.descricao}>Traz o papel à papelaria e fazemos cópias a preto e branco.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="color-palette-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Colorida simples</Text><Text style={styles.price}>5 MT / página</Text><Text style={styles.descricao}>Impressão a cores de texto, títulos, tabelas e gráficos simples.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="images-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Colorida com imagens</Text><Text style={styles.price}>10 MT / página</Text><Text style={styles.descricao}>Impressão a cores de páginas com fotografias ou imagens grandes.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="scan-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Digitalização</Text><Text style={styles.price}>15 MT / página</Text><Text style={styles.descricao}>Passamos o seu papel (BI, certificado, documento assinado) para PDF ou imagem. Traga o original.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.card}>
-        <View style={styles.iconBox}><Ionicons name="create-outline" size={25} color={colors.brand} /></View><View style={styles.serviceInfo}><Text style={styles.service}>Digitação</Text><Text style={styles.price}>15 MT / página</Text><Text style={styles.descricao}>Escrevemos o seu texto no computador (carta, requerimento, trabalho) e entregamos em PDF ou Word.</Text></View><Ionicons name="chevron-forward" size={21} color={colors.subtle} />
-      </View>
-
-      <View style={styles.priceGuide}>
-        <View style={styles.priceGuideHeading}>
-          <Ionicons name="information-circle-outline" size={22} color={colors.brand} />
-          <Text style={styles.priceGuideTitle}>Como é calculado o valor</Text>
+    <View style={styles.ecra}>
+      <ScrollView
+        style={styles.pagina}
+        contentContainerStyle={[styles.conteudo, isDesktop && styles.conteudoDesktop]}
+        showsVerticalScrollIndicator={isDesktop}
+      >
+        <View style={styles.cabecalho}>
+          <Image source={LOGO} style={styles.logo} resizeMode="contain" accessibilityLabel="Logótipo EJC Print" />
+          <Text style={styles.subtitulo}>Impressão e serviços</Text>
         </View>
-        <Text style={styles.priceGuideText}>
-          O serviço é cobrado por página: preço por página × páginas do documento × número de cópias.
-          Frente e verso reduz as folhas utilizadas, mas as páginas continuam a ser contabilizadas.
-        </Text>
-        <Text style={styles.priceGuideText}>
-          Encadernação é opcional e cobrada por exemplar: 30 MT de 1 a 50 folhas, 40 MT de 51 a 100 folhas
-          e 50 MT de 101 a 200 folhas. Acima de 200 folhas, solicite uma cotação.
-        </Text>
-      </View>
+
+        <Text style={styles.etapa}>Tabela de preços</Text>
+        <Text style={styles.titulo}>Serviços</Text>
+        <Text style={styles.descricao}>Escolha o serviço que precisa.</Text>
+
+        {GRUPOS.map((grupo) => (
+          <View key={grupo.titulo} style={styles.grupo}>
+            <Text style={styles.grupoTitulo}>{grupo.titulo}</Text>
+            <View style={styles.lista}>
+              {grupo.itens.map((servico, indice) => (
+                <View key={servico.id} style={[styles.linha, indice > 0 && styles.linhaDivisor]}>
+                  <View style={styles.linhaIcone}>
+                    <MaterialCommunityIcons name={servico.icone} size={21} color={colors.brand} />
+                  </View>
+                  <View style={styles.linhaInfo}>
+                    <Text style={styles.servicoTitulo}>{servico.titulo}</Text>
+                    <Text style={styles.servicoDescricao}>{servico.descricao}</Text>
+                  </View>
+                  <View style={styles.preco}>
+                    <Text style={styles.precoValor}>{servico.preco}</Text>
+                    <Text style={styles.precoUnidade}>{servico.unidade}</Text>
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+
+        <View style={styles.guia}>
+          <View style={styles.guiaTopo}>
+            <View style={styles.guiaIcone}>
+              <MaterialCommunityIcons name="calculator-variant-outline" size={20} color="#C9D8F0" />
+            </View>
+            <Text style={styles.guiaTitulo}>Como é calculado o valor</Text>
+          </View>
+          <Text style={styles.guiaTexto}>
+            O serviço é cobrado por página: preço por página × páginas do documento × número de cópias.
+            Frente e verso reduz as folhas utilizadas, mas as páginas continuam a ser contabilizadas.
+          </Text>
+          <Text style={styles.guiaTexto}>
+            Encadernação é opcional e cobrada por exemplar: 30 MT de 1 a 50 folhas, 40 MT de 51 a 100 folhas
+            e 50 MT de 101 a 200 folhas. Acima de 200 folhas, solicite uma cotação.
+          </Text>
+        </View>
+
+        <Text style={styles.rodape}>© {new Date().getFullYear()} EJC Print · Impressão e serviços</Text>
       </ScrollView>
-      <View style={[styles.bottomBar, { height: 72 + insets.bottom, paddingBottom: 8 + insets.bottom }, isDesktop && { maxWidth: 680, width: '100%', alignSelf: 'center', borderRadius: radii.lg, marginBottom: 14, borderWidth: 1, borderColor: colors.border }]}><Pressable style={styles.bottomItem} onPress={() => navigation.navigate('Acesso')}><Ionicons name="home-outline" size={23} color={colors.subtle} /><Text style={styles.bottomText}>Início</Text></Pressable><Pressable style={styles.bottomItem} onPress={() => navigation.navigate('Servicos')}><Ionicons name="pricetag" size={23} color={colors.brand} /><Text style={styles.bottomActive}>Serviços</Text></Pressable><Pressable style={styles.bottomItem} onPress={() => navigation.navigate('MeusPedidos')}><Ionicons name="receipt-outline" size={23} color={colors.subtle} /><Text style={styles.bottomText}>Pedidos</Text></Pressable></View>
+
+      <BarraCliente ativa="Servicos" isDesktop={isDesktop} navigation={navigation} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: { padding: spacing.xl, paddingTop: 22, paddingBottom: spacing.xxxl },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: spacing.xl, marginBottom: spacing.xxxl, borderBottomWidth: 1, borderBottomColor: colors.border },
-  logoImage: { height: 55, width: 158 },
-  subtitle: { fontSize: 15, color: colors.subtle, marginTop: spacing.xs },
+  ecra: { flex: 1, backgroundColor: '#EEF1F5' },
+  pagina: { flex: 1 },
+  conteudo: { padding: 20, paddingTop: 28, paddingBottom: 120 },
+  conteudoDesktop: { maxWidth: 820, width: '100%', alignSelf: 'center', paddingTop: 40, paddingBottom: 150 },
 
-  title: {
-    fontSize: 28,
-    fontWeight: fontWeights.bold,
-    color: colors.brand,
-    marginBottom: spacing.xl,
-  },
-  description: { color: colors.subtle, fontSize: 16, marginTop: 5, marginBottom: spacing.xl },
-  priceGuide: {
-    backgroundColor: colors.brandSoft,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.xl,
-    padding: spacing.lg,
-    marginTop: spacing.sm,
-  },
-  priceGuideHeading: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing.sm },
-  priceGuideTitle: { color: colors.brand, fontSize: 16, fontWeight: fontWeights.bold },
-  priceGuideText: { color: colors.text, fontSize: 13, lineHeight: 19, marginTop: spacing.xs },
+  cabecalho: { marginBottom: 24 },
+  logo: { height: 60, width: 194 },
+  subtitulo: { color: colors.muted, fontSize: 13.5, marginTop: 6 },
 
-  card: {
-    backgroundColor: colors.surface,
-    padding: spacing.lg,
-    borderRadius: radii.xl,
-    marginBottom: 13,
+  etapa: { color: '#1A4AA0', fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
+  titulo: { color: '#0B1A33', fontSize: 30, lineHeight: 37, marginTop: 6, fontFamily: FONTE_TITULO },
+  descricao: { color: '#475467', fontSize: 15, lineHeight: 22, marginTop: 6, marginBottom: 26 },
+
+  grupo: { marginBottom: 24 },
+  grupoTitulo: { color: '#334155', fontSize: 13.5, fontWeight: '700', letterSpacing: 0.3, marginBottom: 10 },
+  lista: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.border,
-    flexDirection: 'row',
+    borderColor: '#E2E8F0',
+    overflow: 'hidden',
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 2px rgba(15, 23, 42, 0.04)' } as any) : {}),
+  },
+  linha: { flexDirection: 'row', alignItems: 'flex-start', gap: 14, paddingHorizontal: 16, paddingVertical: 16 },
+  linhaDivisor: { borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  linhaIcone: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
     alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EAF0F8',
   },
-  iconBox: { width: 54, height: 54, borderRadius: radii.lg, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
-  serviceInfo: { flex: 1, marginLeft: 14 },
+  linhaInfo: { flex: 1, minWidth: 0 },
+  servicoTitulo: { color: '#0F172A', fontSize: 15.5, lineHeight: 21, fontWeight: '700' },
+  servicoDescricao: { color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 3 },
+  preco: {
+    minWidth: 78,
+    alignItems: 'center',
+    backgroundColor: '#EAF0F8',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  precoValor: { color: colors.brand, fontSize: 16, fontWeight: '800' },
+  precoUnidade: { color: colors.muted, fontSize: 11, marginTop: 1 },
 
-  service: {
-    fontSize: 18,
-    fontWeight: fontWeights.bold,
-    color: colors.brand,
+  guia: {
+    backgroundColor: colors.brand,
+    borderRadius: 18,
+    padding: 20,
+    marginTop: 4,
+    overflow: 'hidden',
   },
+  guiaTopo: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 },
+  guiaIcone: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+  },
+  guiaTitulo: { color: '#FFFFFF', fontSize: 16.5, fontFamily: FONTE_TITULO },
+  guiaTexto: { color: '#DBE6F6', fontSize: 14, lineHeight: 21, marginTop: 10 },
 
-  price: {
-    marginTop: 6,
-    color: colors.muted,
-    fontSize: 15,
-  },
-  descricao: { marginTop: 4, color: colors.text, fontSize: 13, lineHeight: 18 },
-  bottomBar: { height: 72, flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, paddingBottom: spacing.sm },
-  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  bottomActive: { color: colors.brand, fontSize: 11, fontWeight: fontWeights.bold },
-  bottomText: { color: colors.subtle, fontSize: 11, fontWeight: fontWeights.semibold },
+  rodape: { textAlign: 'center', color: '#64748B', fontSize: 12, marginTop: 20 },
 });

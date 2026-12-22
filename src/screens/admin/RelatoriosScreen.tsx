@@ -1,10 +1,10 @@
 import React, { useCallback, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import ActionButton from '../../components/ActionButton';
 import { showAppAlert } from '../../components/AppAlert';
-import { colors, fontWeights, radii, spacing } from '../../theme';
+import { colors, spacing } from '../../theme';
 import { useResponsiveContent } from '../../hooks/useResponsive';
 import { criarBackup } from '../../services/backupService';
 import { selecionarERestaurarBackup } from '../../services/restaurarBackupService';
@@ -12,6 +12,8 @@ import { obterResumoRelatorio, PeriodoRelatorio, ResumoRelatorio } from '../../s
 import { formatarDinheiro } from '../../utils/formatters';
 
 const CAPITAL_INICIAL = 27900;
+// Mesma letra de títulos dos restantes ecrãs.
+const FONTE_TITULO = 'FrauncesSemiBold';
 const resumoInicial: ResumoRelatorio = {
   valorPedidos: 0,
   recebido: 0,
@@ -35,14 +37,14 @@ function Linha({
   titulo,
   valor,
 }: {
-  icone: React.ComponentProps<typeof Ionicons>['name'];
+  icone: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
   titulo: string;
   valor: string;
 }) {
   return (
     <View style={styles.row}>
       <View style={styles.rowIcon}>
-        <Ionicons name={icone} size={21} color={colors.brand} />
+        <MaterialCommunityIcons name={icone} size={21} color={colors.brand} />
       </View>
       <Text style={styles.rowTitle}>{titulo}</Text>
       <Text style={styles.rowValue}>{valor}</Text>
@@ -61,6 +63,8 @@ function PeriodoButton({
 }) {
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: ativo }}
       style={[styles.periodButton, ativo && styles.periodButtonActive]}
       onPress={onPress}
     >
@@ -163,8 +167,11 @@ export default function RelatoriosScreen() {
         isDesktop && { maxWidth: 1000, width: '100%', alignSelf: 'center' },
       ]}
     >
-      <Text style={styles.title}>Relatórios</Text>
-      <Text style={styles.subtitle}>Acompanhe o desempenho da EJC Print</Text>
+      <View style={styles.pageHeader}>
+        <Text style={styles.etapa}>Desempenho</Text>
+        <Text style={styles.title}>Relatórios</Text>
+        <Text style={styles.subtitle}>Acompanhe o desempenho da EJC Print.</Text>
+      </View>
       <View style={styles.periodContainer}>
         <PeriodoButton titulo="Hoje" ativo={periodo === 'HOJE'} onPress={() => setPeriodo('HOJE')} />
         <PeriodoButton titulo="Este mês" ativo={periodo === 'MES'} onPress={() => setPeriodo('MES')} />
@@ -173,18 +180,18 @@ export default function RelatoriosScreen() {
 
       <Text style={styles.sectionTitle}>Vendas</Text>
       <View style={styles.card}>
-        <Linha icone="receipt-outline" titulo="Valor dos pedidos" valor={dinheiro(resumo.valorPedidos)} />
+        <Linha icone="receipt-text-outline" titulo="Valor dos pedidos" valor={dinheiro(resumo.valorPedidos)} />
         <View style={styles.separator} />
-        <Linha icone="checkmark-circle-outline" titulo="Recebido" valor={dinheiro(resumo.recebido)} />
+        <Linha icone="check-circle-outline" titulo="Recebido" valor={dinheiro(resumo.recebido)} />
         <View style={styles.separator} />
-        <Linha icone="time-outline" titulo="Por receber" valor={dinheiro(resumo.porReceber)} />
+        <Linha icone="clock-outline" titulo="Por receber" valor={dinheiro(resumo.porReceber)} />
       </View>
 
       <Text style={styles.sectionTitle}>Lucro operacional estimado</Text>
       <View style={styles.card}>
-        <Linha icone="construct-outline" titulo="Custos diretos de produção" valor={`-${dinheiro(resumo.custosDiretos)}`} />
+        <Linha icone="wrench-outline" titulo="Custos diretos de produção" valor={`-${dinheiro(resumo.custosDiretos)}`} />
         <View style={styles.separator} />
-        <Linha icone="business-outline" titulo="Despesas operacionais e outras" valor={`-${dinheiro(resumo.despesasOperacionais)}`} />
+        <Linha icone="office-building-outline" titulo="Despesas operacionais e outras" valor={`-${dinheiro(resumo.despesasOperacionais)}`} />
         <View style={styles.profitArea}>
           <Text style={styles.balanceLabel}>Estimativa: valor dos pedidos não cancelados menos custos</Text>
           <Text style={[styles.profitValue, resumo.lucroOperacionalEstimado < 0 && styles.negativeProfit]}>
@@ -229,8 +236,10 @@ export default function RelatoriosScreen() {
         <>
           <Text style={styles.sectionTitle}>Capital inicial</Text>
           <View style={styles.capitalCard}>
-            <Ionicons name="business-outline" size={25} color={colors.brand} />
-            <View>
+            <View style={styles.cardIconTile}>
+              <MaterialCommunityIcons name="office-building-outline" size={24} color={colors.brand} />
+            </View>
+            <View style={styles.capitalTextos}>
               <Text style={styles.capitalLabel}>Investimento inicial</Text>
               <Text style={styles.capitalValue}>{dinheiro(CAPITAL_INICIAL)}</Text>
               <Text style={styles.capitalInfo}>Registado como capital inicial</Text>
@@ -241,7 +250,9 @@ export default function RelatoriosScreen() {
 
       <View style={styles.backupCard}>
         <View style={styles.backupHeader}>
-          <Ionicons name="shield-checkmark-outline" size={26} color={colors.brand} />
+          <View style={styles.cardIconTile}>
+            <MaterialCommunityIcons name="shield-check-outline" size={24} color={colors.brand} />
+          </View>
           <View style={styles.backupHeaderText}>
             <Text style={styles.backupTitle}>Segurança dos dados</Text>
             <Text style={styles.backupDescription}>Crie uma cópia dos dados da EJC Print para evitar perdas.</Text>
@@ -261,40 +272,54 @@ export default function RelatoriosScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: 18, paddingBottom: 100 },
-  title: { color: colors.brand, fontSize: 27, fontWeight: fontWeights.bold },
-  subtitle: { color: colors.muted, marginTop: spacing.xs, marginBottom: 22 },
-  periodContainer: { flexDirection: 'row', backgroundColor: colors.border, padding: spacing.xs, borderRadius: 13, marginBottom: 25 },
-  periodButton: { flex: 1, paddingVertical: 11, alignItems: 'center', borderRadius: radii.sm },
-  periodButtonActive: { backgroundColor: '#FFF' },
-  periodText: { color: colors.muted, fontWeight: fontWeights.semibold },
-  periodTextActive: { color: colors.brand, fontWeight: fontWeights.bold },
-  sectionTitle: { color: colors.brand, fontSize: 17, fontWeight: fontWeights.bold, marginBottom: 10, marginTop: 5 },
-  card: { backgroundColor: '#FFF', borderRadius: 17, padding: spacing.lg, marginBottom: 22 },
+  container: { flex: 1, backgroundColor: '#EEF1F5' },
+  content: { padding: 20, paddingTop: 24, paddingBottom: 110 },
+
+  pageHeader: { marginBottom: spacing.lg },
+  etapa: { color: '#1A4AA0', fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
+  title: { color: '#0B1A33', fontSize: 28, lineHeight: 35, marginTop: 6, fontFamily: FONTE_TITULO },
+  subtitle: { color: '#475467', fontSize: 15, lineHeight: 22, marginTop: 4 },
+
+  periodContainer: { flexDirection: 'row', backgroundColor: colors.surface, borderWidth: 1, borderColor: '#E2E8F0', padding: 4, borderRadius: 14, marginBottom: spacing.xl, gap: 4 },
+  periodButton: { flex: 1, minHeight: 42, alignItems: 'center', justifyContent: 'center', borderRadius: 10 },
+  periodButtonActive: { backgroundColor: colors.brand },
+  periodText: { color: '#475467', fontWeight: '600', fontSize: 14 },
+  periodTextActive: { color: colors.surface, fontWeight: '700' },
+
+  sectionTitle: { color: '#334155', fontSize: 13.5, fontWeight: '700', marginBottom: spacing.sm, marginTop: spacing.xl },
+
+  card: { backgroundColor: colors.surface, borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: spacing.lg, marginBottom: spacing.md },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-  rowIcon: { width: 39, height: 39, borderRadius: 11, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
-  rowTitle: { flex: 1, color: colors.muted, marginLeft: 11, fontSize: 12 },
-  rowValue: { color: colors.brand, fontWeight: fontWeights.bold, fontSize: 12 },
-  separator: { height: 1, backgroundColor: colors.border, marginVertical: 5 },
-  balanceArea: { backgroundColor: colors.brandSoft, borderRadius: 13, padding: 15, marginTop: 13 },
-  balanceLabel: { color: colors.muted, fontSize: 12 },
-  balanceValue: { color: colors.brand, fontSize: 27, fontWeight: fontWeights.bold, marginTop: 3 },
-  profitArea: { backgroundColor: colors.successSoft, borderRadius: 13, padding: 15, marginTop: 13 },
-  profitValue: { color: colors.success, fontSize: 27, fontWeight: fontWeights.bold, marginTop: 4 },
+  rowIcon: { width: 40, height: 40, borderRadius: 11, backgroundColor: '#EAF0F8', alignItems: 'center', justifyContent: 'center' },
+  rowTitle: { flex: 1, color: '#334155', marginLeft: 12, fontSize: 13.5 },
+  rowValue: { color: '#0F172A', fontWeight: '700', fontSize: 13.5, fontVariant: ['tabular-nums'] },
+  separator: { height: 1, backgroundColor: '#EEF2F7', marginVertical: 5 },
+
+  // Destaque navy para o saldo de caixa
+  balanceArea: { backgroundColor: colors.brand, borderRadius: 14, padding: 16, marginTop: 14, overflow: 'hidden' },
+  balanceLabel: { color: '#A9C3EC', fontSize: 12.5 },
+  balanceValue: { color: '#FFFFFF', fontSize: 28, fontWeight: '800', marginTop: 4, fontFamily: FONTE_TITULO, fontVariant: ['tabular-nums'] },
+
+  profitArea: { backgroundColor: colors.successSoft, borderRadius: 14, padding: 16, marginTop: 14 },
+  profitValue: { color: colors.success, fontSize: 27, fontWeight: '800', marginTop: 4, fontVariant: ['tabular-nums'] },
   negativeProfit: { color: colors.danger },
-  profitNote: { color: colors.subtle, fontSize: 11, lineHeight: 17, marginTop: spacing.md },
-  orderStats: { flexDirection: 'row', gap: 9, marginBottom: 22 },
-  statCard: { flex: 1, backgroundColor: '#FFF', borderRadius: 15, padding: 13, minHeight: 95, justifyContent: 'space-between' },
-  statValue: { color: colors.brand, fontSize: 25, fontWeight: fontWeights.bold },
-  statTitle: { color: colors.muted, fontSize: 11 },
-  capitalCard: { backgroundColor: '#FFF', borderRadius: 17, padding: 17, flexDirection: 'row', gap: 13 },
-  capitalLabel: { color: colors.muted, fontSize: 12 },
-  capitalValue: { color: colors.brand, fontSize: 22, fontWeight: fontWeights.bold, marginTop: 2 },
-  capitalInfo: { color: colors.subtle, fontSize: 11, marginTop: spacing.xs },
-  backupCard: { backgroundColor: '#FFF', borderRadius: radii.lg, padding: 18, marginTop: spacing.xl, marginBottom: 30, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 5, elevation: 2 },
-  backupHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 18 },
-  backupHeaderText: { flex: 1, marginLeft: spacing.md },
-  backupTitle: { fontSize: 17, fontWeight: fontWeights.bold, color: colors.brand },
-  backupDescription: { fontSize: 13, color: colors.muted, marginTop: spacing.xs, lineHeight: 19 },
+  profitNote: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: spacing.md },
+
+  orderStats: { flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.md },
+  statCard: { flex: 1, backgroundColor: colors.surface, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, padding: spacing.md, minHeight: 92, justifyContent: 'space-between' },
+  statValue: { color: '#0B1A33', fontSize: 26, fontFamily: FONTE_TITULO, fontVariant: ['tabular-nums'] },
+  statTitle: { color: colors.muted, fontSize: 12.5 },
+
+  cardIconTile: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#EAF0F8', alignItems: 'center', justifyContent: 'center' },
+  capitalCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16, padding: spacing.lg, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  capitalTextos: { flex: 1, minWidth: 0 },
+  capitalLabel: { color: colors.muted, fontSize: 12.5 },
+  capitalValue: { color: '#0F172A', fontSize: 22, fontWeight: '800', marginTop: 2, fontVariant: ['tabular-nums'] },
+  capitalInfo: { color: colors.muted, fontSize: 12, marginTop: spacing.xs },
+
+  backupCard: { backgroundColor: colors.surface, borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16, padding: spacing.lg, marginTop: spacing.xl, marginBottom: 30 },
+  backupHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: 18 },
+  backupHeaderText: { flex: 1, minWidth: 0 },
+  backupTitle: { fontSize: 16, fontFamily: FONTE_TITULO, color: '#0B1A33' },
+  backupDescription: { fontSize: 13, color: colors.muted, marginTop: 2, lineHeight: 19 },
 });

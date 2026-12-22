@@ -1,3 +1,4 @@
+import { formatarDinheiro } from '../../utils/formatters';
 import { showAppAlert } from '../../components/AppAlert';
 import { colors, fontWeights, radii, spacing } from '../../theme';
 import ActionButton from '../../components/ActionButton';
@@ -23,11 +24,13 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import { useResponsiveContent } from '../../hooks/useResponsive';
 
 type PagamentoAdmin = Pagamento & { numero_pedido: string; cliente: string };
 type FiltroPagamento = 'TODOS' | 'PENDENTE' | 'CONFIRMADO' | 'REJEITADO';
 
 export default function PagamentosPendentesScreen() {
+  const { isDesktop } = useResponsiveContent(20);
   const [items, setItems] = useState<PagamentoAdmin[]>([]);
   const [processando, setProcessando] = useState<number | null>(null);
   const [atualizando, setAtualizando] = useState(false);
@@ -116,7 +119,10 @@ export default function PagamentosPendentesScreen() {
     <FlatList
       data={filtrados}
       keyExtractor={(item) => String(item.id)}
-      contentContainerStyle={styles.list}
+      contentContainerStyle={[
+        styles.list,
+        isDesktop && { maxWidth: 1000, width: '100%', alignSelf: 'center' },
+      ]}
       refreshControl={<RefreshControl refreshing={atualizando} onRefresh={() => void carregar()} />}
       ListHeaderComponent={
         <View style={styles.listHeader}>
@@ -134,6 +140,8 @@ export default function PagamentosPendentesScreen() {
                 : items.filter((item) => item.status === estado).length;
               return (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: filtro === estado }}
                   key={estado}
                   style={[styles.filter, filtro === estado && styles.filterActive]}
                   onPress={() => setFiltro(estado)}
@@ -173,7 +181,7 @@ export default function PagamentosPendentesScreen() {
                 </Text>
               </View>
             </View>
-            <Text style={styles.amount}>{Number(item.valor ?? 0).toFixed(2)} MT • {item.metodo}</Text>
+            <Text style={styles.amount}>{formatarDinheiro(Number(item.valor ?? 0))} • {item.metodo}</Text>
             {item.sincronizacao_estado === 'ERRO' && (
               <Text style={styles.syncError}>
                 Não enviado ao servidor: {item.sincronizacao_erro ?? 'erro desconhecido'}
@@ -182,11 +190,11 @@ export default function PagamentosPendentesScreen() {
             {item.referencia && <Text style={styles.info}>Referência: {item.referencia}</Text>}
             {item.motivo_rejeicao && <Text style={styles.rejectionReason}>Motivo da rejeição: {item.motivo_rejeicao}</Text>}
             {item.comprovativo_uri && (comprovativoPdf ? (
-              <Pressable style={styles.openProof} onPress={() => void abrirComprovativo(item)}>
+              <Pressable accessibilityRole="button" style={styles.openProof} onPress={() => void abrirComprovativo(item)}>
                 <Text style={styles.openProofText}>Abrir comprovativo PDF</Text>
               </Pressable>
             ) : (
-              <Pressable onPress={() => void abrirComprovativo(item)}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Abrir comprovativo do pedido ${item.numero_pedido}`} onPress={() => void abrirComprovativo(item)}>
                 <ImagemAutenticada
                   uri={item.comprovativo_uri}
                   token={comprovativoRemoto ? token : null}
@@ -197,7 +205,7 @@ export default function PagamentosPendentesScreen() {
             ))}
             {pendente && (
               <View style={styles.actions}>
-                <Pressable style={styles.reject} disabled={processando !== null} onPress={() => void processar(item, false)}>
+                <Pressable accessibilityRole="button" style={styles.reject} disabled={processando !== null} onPress={() => void processar(item, false)}>
                   <Text style={styles.rejectText}>{processando === item.id ? 'A processar...' : 'Reprovar'}</Text>
                 </Pressable>
                 <ActionButton title="Aprovar" loading={processando === item.id} disabled={processando !== null} style={styles.approve} onPress={() => void processar(item, true)} />
@@ -214,11 +222,11 @@ const styles = StyleSheet.create({
   list: { padding: spacing.xl, paddingBottom: 100, backgroundColor: colors.background, flexGrow: 1 },
   listHeader: { marginBottom: spacing.sm },
   title: { color: colors.brand, fontSize: 26, fontWeight: fontWeights.bold },
-  subtitle: { color: colors.muted, marginTop: 5, marginBottom: 18 },
-  card: { backgroundColor: '#FFF', borderRadius: radii.lg, padding: spacing.lg, marginBottom: spacing.md },
+  subtitle: { color: colors.text, marginTop: 5, marginBottom: 18 },
+  card: { backgroundColor: colors.surface, borderRadius: radii.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg, marginBottom: spacing.md },
   cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
   order: { color: colors.brand, fontWeight: fontWeights.bold, fontSize: 17 },
-  client: { color: colors.muted, marginTop: 3 },
+  client: { color: colors.text, marginTop: 3 },
   statusBadge: { borderRadius: radii.pill, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.warningSoft },
   statusConfirmed: { backgroundColor: colors.successSoft },
   statusRejected: { backgroundColor: colors.dangerSoft },
@@ -226,7 +234,7 @@ const styles = StyleSheet.create({
   statusTextConfirmed: { color: colors.success },
   statusTextRejected: { color: colors.danger },
   amount: { color: colors.brand, fontWeight: fontWeights.bold, marginTop: spacing.md },
-  info: { color: colors.muted, marginTop: 5 },
+  info: { color: colors.text, marginTop: 5 },
   syncError: {
     color: colors.danger,
     backgroundColor: colors.dangerSoft,
@@ -237,17 +245,17 @@ const styles = StyleSheet.create({
   },
   rejectionReason: { color: colors.danger, marginTop: 5, fontSize: 12 },
   filters: { gap: spacing.sm, paddingBottom: spacing.md },
-  filter: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill, paddingHorizontal: 13, paddingVertical: 9 },
+  filter: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: radii.pill, minHeight: 44, justifyContent: 'center', paddingHorizontal: 13, paddingVertical: 9 },
   filterActive: { backgroundColor: colors.brandSoft, borderColor: colors.brand },
-  filterText: { color: colors.muted, fontWeight: fontWeights.semibold, fontSize: 12 },
+  filterText: { color: colors.text, fontWeight: fontWeights.semibold, fontSize: 12 },
   filterTextActive: { color: colors.brand, fontWeight: fontWeights.bold },
   proof: { width: '100%', height: 180, borderRadius: radii.md, marginTop: spacing.md },
-  openProof: { marginTop: spacing.md, borderRadius: radii.sm, backgroundColor: colors.brandSoft, padding: 14, alignItems: 'center' },
+  openProof: { marginTop: spacing.md, borderRadius: radii.sm, backgroundColor: colors.brandSoft, minHeight: 48, justifyContent: 'center', paddingHorizontal: 14, alignItems: 'center' },
   openProofText: { color: colors.brand, fontWeight: fontWeights.bold },
   actions: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  reject: { flex: 1, borderWidth: 1, borderColor: '#FDA29B', borderRadius: radii.sm, padding: 13, alignItems: 'center' },
+  reject: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: '#FDA29B', borderRadius: radii.sm, padding: 13, alignItems: 'center', justifyContent: 'center' },
   rejectText: { color: colors.danger, fontWeight: fontWeights.bold },
   approve: { flex: 1, backgroundColor: colors.success, borderRadius: radii.sm, padding: 13, alignItems: 'center' },
-  empty: { color: colors.subtle, textAlign: 'center', marginTop: 60 },
+  empty: { color: colors.text, textAlign: 'center', marginTop: 60 },
   loading: { marginTop: 40 },
 });

@@ -5,6 +5,7 @@ import {
   ActivityIndicator,
   AppState,
   FlatList,
+  Image,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -12,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import * as Network from 'expo-network';
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useResponsiveContent } from '../../hooks/useResponsive';
 import { useFocusEffect } from '@react-navigation/native';
 import { listarPedidos, Pedido } from '../../services/pedidoService';
@@ -28,12 +29,14 @@ import PagamentoModal from '../../components/PagamentoModal';
 import AvisoOriginal from '../../components/AvisoOriginal';
 import { aguardaOriginal } from '../../utils/servicoPresencial';
 import { descreverEntrega } from '../../utils/servicos';
+import { formatarDinheiro } from '../../utils/formatters';
+import BarraCliente from '../../components/BarraCliente';
 
 function ProgressoPedido({ estado, servico }: { estado: string; servico: string }) {
   if (estado === 'Cancelado')
     return (
       <View style={styles.cancelledBox}>
-        <Ionicons name="close-circle-outline" size={22} color={colors.danger} />
+        <MaterialCommunityIcons name="close-circle-outline" size={22} color={colors.danger} />
         <View style={{ flex: 1 }}>
           <Text style={styles.cancelledTitle}>Pedido cancelado</Text>
           <Text style={styles.cancelledDescription}>Este pedido não continuará para produção.</Text>
@@ -58,7 +61,7 @@ function ProgressoPedido({ estado, servico }: { estado: string; servico: string 
                 ]}
               >
                 {concluida ? (
-                  <Ionicons name="checkmark" size={15} color="#FFF" />
+                  <MaterialCommunityIcons name="check" size={15} color="#FFF" />
                 ) : corrente ? (
                   <View style={styles.currentDot} />
                 ) : null}
@@ -106,8 +109,8 @@ function EstadoSincronizacaoAcompanhamento({
         gap: 9,
       }}
     >
-      <Ionicons
-        name={erro ? 'cloud-offline-outline' : 'cloud-done-outline'}
+      <MaterialCommunityIcons
+        name={erro ? 'cloud-off-outline' : 'cloud-check-outline'}
         size={20}
         color={erro ? colors.danger : colors.success}
       />
@@ -142,6 +145,35 @@ function EstadoSincronizacaoAcompanhamento({
   );
 }
 
+function EstadoPedidosIndisponiveis({
+  titulo,
+  mensagem,
+  aoTentarNovamente,
+}: {
+  titulo: string;
+  mensagem: string;
+  aoTentarNovamente: () => void;
+}) {
+  return (
+    <View style={styles.loadError} accessibilityRole="alert">
+      <MaterialCommunityIcons name="cloud-off-outline" size={23} color={colors.danger} />
+      <View style={styles.loadErrorContent}>
+        <Text style={styles.loadErrorTitle}>{titulo}</Text>
+        <Text style={styles.loadErrorText}>{mensagem}</Text>
+        <Pressable
+          style={styles.loadErrorButton}
+          onPress={aoTentarNovamente}
+          accessibilityRole="button"
+          accessibilityLabel="Tentar carregar os pedidos novamente"
+        >
+          <MaterialCommunityIcons name="refresh" size={17} color={colors.brand} />
+          <Text style={styles.loadErrorButtonText}>Tentar novamente</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function HistoricoPagamentos({ itens }: { itens: Pagamento[] }) {
   if (itens.length === 0) return null;
   return (
@@ -159,15 +191,15 @@ function HistoricoPagamentos({ itens }: { itens: Pagamento[] }) {
                 rejeitado && styles.historyIconRejected,
               ]}
             >
-              <Ionicons
-                name={confirmado ? 'checkmark' : rejeitado ? 'close' : 'time-outline'}
+              <MaterialCommunityIcons
+                name={confirmado ? 'check' : rejeitado ? 'close' : 'clock-outline'}
                 size={17}
                 color={confirmado ? colors.success : rejeitado ? colors.danger : colors.warning}
               />
             </View>
             <View style={{ flex: 1 }}>
               <View style={styles.historyTop}>
-                <Text style={styles.historyValue}>{Number(pagamento.valor ?? 0).toFixed(2)} MT</Text>
+                <Text style={styles.historyValue}>{formatarDinheiro(pagamento.valor)}</Text>
                 <Text
                   style={[
                     styles.historyStatus,
@@ -217,7 +249,7 @@ function HistoricoPagamentos({ itens }: { itens: Pagamento[] }) {
                   accessibilityRole="button"
                   accessibilityLabel={`Abrir comprovativo ${pagamento.comprovativo_nome ?? ''}`}
                 >
-                  <Ionicons name="document-text-outline" size={16} color={colors.brand} />
+                  <MaterialCommunityIcons name="file-document-outline" size={16} color={colors.brand} />
                   <Text style={{ color: colors.brand, fontSize: 12, fontWeight: fontWeights.semibold }}>
                     Abrir ficheiro neste dispositivo
                   </Text>
@@ -234,10 +266,15 @@ function HistoricoPagamentos({ itens }: { itens: Pagamento[] }) {
   );
 }
 
-export default function MeusPedidosScreen() {
+export default function MeusPedidosScreen({
+  navigation,
+}: {
+  navigation: { navigate: (rota: string) => void };
+}) {
   const { isDesktop } = useResponsiveContent(20);
   const [pedidos, setPedidos] = useState<Pedido[]>([]);
   const [carregando, setCarregando] = useState(true);
+  const [erroCarregamento, setErroCarregamento] = useState<string | null>(null);
   const [atualizando, setAtualizando] = useState(false);
   const [pedidoAberto, setPedidoAberto] = useState<number | null>(null);
   const [pagamentos, setPagamentos] = useState<Record<number, Pagamento[]>>({});
@@ -301,31 +338,38 @@ export default function MeusPedidosScreen() {
   const carregar = useCallback(async () => {
     try {
       guardarPedidos(await listarPedidos());
+      setErroCarregamento(null);
       setCarregando(false);
-      try {
-        await sincronizarPedidosCliente();
-        guardarPedidos(await listarPedidos());
-        setUltimaAtualizacao(new Date().toISOString());
-        setErroAcompanhamento(null);
-      } catch (erro) {
-        console.warn('Não foi possível atualizar os pedidos do servidor.', erro);
-        const detalhe =
-          erro instanceof Error
-            ? erro.message
-            : 'Não foi possível obter os estados mais recentes do servidor.';
-        setErroAcompanhamento(detalhe);
-        showAppAlert(
-          'Pedidos não atualizados',
-          `Os pedidos guardados neste dispositivo continuam disponíveis, mas a atualização do servidor falhou.\n\nMotivo: ${detalhe}`,
-        );
+      if (!sincronizacaoEmCurso.current) {
+        sincronizacaoEmCurso.current = true;
+        setSincronizandoAcompanhamento(true);
+        try {
+          await sincronizarPedidosCliente();
+          guardarPedidos(await listarPedidos());
+          setUltimaAtualizacao(new Date().toISOString());
+          setErroAcompanhamento(null);
+        } catch (erro) {
+          console.warn('Não foi possível atualizar os pedidos do servidor.', erro);
+          const detalhe =
+            erro instanceof Error
+              ? erro.message
+              : 'Não foi possível obter os estados mais recentes do servidor.';
+          setErroAcompanhamento(detalhe);
+          showAppAlert(
+            'Pedidos não atualizados',
+            `Os pedidos guardados neste dispositivo continuam disponíveis, mas a atualização do servidor falhou.\n\nMotivo: ${detalhe}`,
+          );
+        } finally {
+          sincronizacaoEmCurso.current = false;
+          setSincronizandoAcompanhamento(false);
+        }
       }
       guardarPedidos(await listarPedidos());
       if (pedidoAberto !== null) await carregarPagamentos(pedidoAberto);
     } catch (erro) {
-      showAppAlert(
-        'Pedidos indisponíveis',
-        erro instanceof Error ? erro.message : 'Não foi possível carregar os pedidos.',
-      );
+      const detalhe = erro instanceof Error ? erro.message : 'Não foi possível carregar os pedidos.';
+      console.warn('Não foi possível carregar os pedidos.', erro);
+      setErroCarregamento(detalhe);
     } finally {
       setCarregando(false);
       setAtualizando(false);
@@ -373,12 +417,12 @@ export default function MeusPedidosScreen() {
       </View>
     );
   return (
-    <>
+    <View style={styles.ecra}>
       <FlatList
         style={styles.container}
         contentContainerStyle={[
           styles.content,
-          isDesktop && { maxWidth: 900, width: '100%', alignSelf: 'center' },
+          isDesktop && { maxWidth: 820, width: '100%', alignSelf: 'center', paddingTop: 40, paddingBottom: 150 },
         ]}
         data={pedidos}
         keyExtractor={(item) => item.id.toString()}
@@ -393,15 +437,60 @@ export default function MeusPedidosScreen() {
         }
         ListHeaderComponent={
           <View style={styles.header}>
+            <Image
+              source={require('../../../assets/ejc-print-logo.png')}
+              style={styles.logo}
+              resizeMode="contain"
+              accessibilityLabel="Logótipo EJC Print"
+            />
+            <Text style={styles.etapa}>Acompanhamento</Text>
             <Text style={styles.title}>Meus pedidos</Text>
-            <Text style={styles.subtitle}>{pedidos.length} pedido(s) registado(s)</Text>
+            <Text style={styles.subtitle}>
+              {pedidos.length === 1 ? '1 pedido registado' : `${pedidos.length} pedidos registados`}
+            </Text>
+            {pedidos.length > 0 && erroCarregamento && (
+              <EstadoPedidosIndisponiveis
+                titulo="Não foi possível carregar os pedidos mais recentes"
+                mensagem={`Os pedidos já carregados continuam visíveis. Motivo: ${erroCarregamento}`}
+                aoTentarNovamente={() => {
+                  setAtualizando(true);
+                  void carregar();
+                }}
+              />
+            )}
           </View>
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyTitle}>Nenhum pedido</Text>
-            <Text style={styles.emptyText}>Os seus pedidos aparecerão aqui.</Text>
-          </View>
+          erroCarregamento ? (
+            <EstadoPedidosIndisponiveis
+              titulo="Não foi possível carregar os pedidos"
+              mensagem={erroCarregamento}
+              aoTentarNovamente={() => {
+                setAtualizando(true);
+                void carregar();
+              }}
+            />
+          ) : sincronizandoAcompanhamento ? (
+            <View style={styles.empty}>
+              <ActivityIndicator size="small" color={colors.brand} />
+              <Text style={styles.emptyText}>A verificar os pedidos...</Text>
+            </View>
+          ) : (
+            <View style={styles.empty}>
+              <MaterialCommunityIcons name="receipt-text-outline" size={34} color={colors.subtle} />
+              <Text style={styles.emptyTitle}>Ainda não tem pedidos</Text>
+              <Text style={styles.emptyText}>Quando fizer um pedido, poderá acompanhar o estado aqui.</Text>
+              <Pressable
+                style={styles.emptyButton}
+                onPress={() => navigation.navigate('NovoPedido')}
+                accessibilityRole="button"
+                accessibilityLabel="Fazer o primeiro pedido"
+              >
+                <MaterialCommunityIcons name="plus" size={20} color={colors.surface} />
+                <Text style={styles.emptyButtonText}>Fazer um pedido</Text>
+              </Pressable>
+            </View>
+          )
         }
         renderItem={({ item }) => {
           const aberto = pedidoAberto === item.id;
@@ -444,13 +533,13 @@ export default function MeusPedidosScreen() {
               </View>
               <View style={styles.serviceArea}>
                 <View style={styles.serviceIcon}>
-                  <Ionicons
+                  <MaterialCommunityIcons
                     name={
                       item.servico === 'Digitalização'
-                        ? 'scan-outline'
+                        ? 'scanner'
                         : item.servico === 'Digitação'
-                          ? 'create-outline'
-                          : 'print-outline'
+                          ? 'file-document-edit-outline'
+                          : 'printer-outline'
                     }
                     size={23}
                     color={colors.brand}
@@ -481,7 +570,7 @@ export default function MeusPedidosScreen() {
               )}
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel}>Total</Text>
-                <Text style={styles.totalValue}>{Number(item.total ?? 0).toFixed(2)} MT</Text>
+                <Text style={styles.totalValue}>{formatarDinheiro(item.total)}</Text>
               </View>
               <Pressable
                 style={styles.trackButton}
@@ -494,11 +583,11 @@ export default function MeusPedidosScreen() {
                   }
                 }}
               >
-                <Ionicons name="location-outline" size={19} color={colors.brand} />
+                <MaterialCommunityIcons name="timeline-text-outline" size={19} color={colors.brand} />
                 <Text style={styles.trackButtonText}>
                   {aberto ? 'Fechar acompanhamento' : 'Acompanhar pedido'}
                 </Text>
-                <Ionicons name={aberto ? 'chevron-up' : 'chevron-down'} size={18} color={colors.brand} />
+                <MaterialCommunityIcons name={aberto ? 'chevron-up' : 'chevron-down'} size={18} color={colors.brand} />
               </Pressable>
               {aberto && (
                 <View style={styles.trackingArea}>
@@ -514,7 +603,7 @@ export default function MeusPedidosScreen() {
                   <ProgressoPedido estado={item.estado} servico={item.servico} />
                   {item.estado === 'Pronto para levantamento' && (
                     <View style={styles.readyMessage}>
-                      <Ionicons name="checkmark-circle" size={23} color={colors.success} />
+                      <MaterialCommunityIcons name="check-circle" size={23} color={colors.success} />
                       <Text style={styles.readyMessageText}>O seu pedido está pronto para levantamento.</Text>
                     </View>
                   )}
@@ -532,7 +621,7 @@ export default function MeusPedidosScreen() {
                     )
                   }
                 >
-                  <Ionicons name="card-outline" size={18} color={colors.surface} />
+                  <MaterialCommunityIcons name="credit-card-outline" size={18} color={colors.surface} />
                   <Text style={styles.payButtonText}>Pagar pedido</Text>
                 </Pressable>
               )}
@@ -558,7 +647,8 @@ export default function MeusPedidosScreen() {
           }}
         />
       )}
-    </>
+      <BarraCliente ativa="Pedidos" isDesktop={isDesktop} navigation={navigation} />
+    </View>
   );
 }
 
@@ -590,21 +680,25 @@ const styles = StyleSheet.create({
   historyDetails: { color: colors.muted, fontSize: 12, marginTop: 3 },
   historyReference: { color: colors.subtle, fontSize: 11, marginTop: 3 },
   historyReason: { color: colors.danger, fontSize: 12, marginTop: spacing.xs },
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.xl, paddingBottom: 45 },
-  header: { marginBottom: spacing.xl },
-  title: { fontSize: 28, fontWeight: fontWeights.bold, color: colors.brand },
-  subtitle: { color: colors.muted, marginTop: 5 },
-  orderCard: { backgroundColor: '#FFF', borderRadius: radii.xl, padding: 17, marginBottom: 14 },
-  orderHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  orderNumber: { color: colors.brand, fontSize: 18, fontWeight: fontWeights.bold },
+  ecra: { flex: 1, backgroundColor: '#EEF1F5' },
+  container: { flex: 1, backgroundColor: '#EEF1F5' },
+  content: { padding: 20, paddingTop: 28, paddingBottom: 120 },
+  header: { marginBottom: 20 },
+  logo: { height: 60, width: 194, marginBottom: 20 },
+  etapa: { color: '#1A4AA0', fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
+  title: { fontSize: 30, lineHeight: 37, color: '#0B1A33', marginTop: 6, fontFamily: 'FrauncesSemiBold' },
+  subtitle: { color: '#475467', fontSize: 15, marginTop: 6 },
+  orderCard: { backgroundColor: '#FFFFFF', borderRadius: 16, borderWidth: 1, borderColor: '#E2E8F0', padding: 18, marginBottom: 14 },
+  // Em ecrãs estreitos a etiqueta de estado passa para a linha de baixo, em vez de
+  // chocar com o número do pedido.
+  orderHeader: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  orderNumber: { color: '#0F172A', fontSize: 16, fontWeight: '800' },
   orderDate: { color: colors.subtle, fontSize: 12, marginTop: 3 },
   statusBadge: {
     backgroundColor: colors.border,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: 5,
     borderRadius: radii.pill,
-    maxWidth: '52%',
   },
   statusReceived: { backgroundColor: colors.infoSoft },
   statusPreparing: { backgroundColor: colors.accentSoft },
@@ -624,12 +718,12 @@ const styles = StyleSheet.create({
     width: 45,
     height: 45,
     borderRadius: 13,
-    backgroundColor: colors.brandSoft,
+    backgroundColor: '#EAF0F8',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 11,
   },
-  serviceName: { color: colors.brand, fontWeight: fontWeights.bold, fontSize: 15 },
+  serviceName: { color: '#0F172A', fontWeight: '700', fontSize: 15 },
   serviceInfo: { color: colors.subtle, fontSize: 13, marginTop: 3 },
   entregaTexto: { color: colors.brand, fontWeight: fontWeights.bold, fontSize: 13, marginTop: 10 },
   totalRow: {
@@ -642,20 +736,23 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   totalLabel: { color: colors.muted },
-  totalValue: { color: colors.brand, fontSize: 20, fontWeight: fontWeights.bold },
+  totalValue: { color: colors.brand, fontSize: 19, fontWeight: '800' },
   trackButton: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
-    borderRadius: radii.md,
-    backgroundColor: colors.brandSoft,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
     marginTop: spacing.lg,
+    paddingHorizontal: 14,
     gap: 7,
   },
   trackButtonText: { color: colors.brand, fontWeight: fontWeights.bold, flex: 1, textAlign: 'center' },
   trackingArea: { marginTop: 18 },
-  trackingTitle: { color: colors.brand, fontSize: 16, fontWeight: fontWeights.bold, marginBottom: 18 },
+  trackingTitle: { color: '#0F172A', fontSize: 15.5, fontWeight: '700', marginBottom: 16 },
   timeline: { paddingHorizontal: 5 },
   timelineItem: { flexDirection: 'row', minHeight: 58 },
   timelineLeft: { width: 35, alignItems: 'center' },
@@ -699,13 +796,49 @@ const styles = StyleSheet.create({
   cancelledDescription: { color: colors.danger, fontSize: 12, marginTop: 3 },
   center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.background },
   loadingText: { marginTop: 10, color: colors.muted },
-  empty: { alignItems: 'center', padding: 30 },
-  emptyTitle: { fontSize: 22, fontWeight: fontWeights.bold, color: colors.brand },
-  emptyText: { color: colors.subtle, marginTop: 5 },
+  empty: { alignItems: 'center', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 16, paddingVertical: 36, paddingHorizontal: 24 },
+  emptyTitle: { fontSize: 21, color: '#0B1A33', marginTop: 10, fontFamily: 'FrauncesSemiBold' },
+  emptyText: { color: colors.subtle, marginTop: 5, lineHeight: 20, textAlign: 'center', maxWidth: 340 },
+  emptyButton: {
+    backgroundColor: colors.brand,
+    minHeight: 50,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+    paddingHorizontal: spacing.xl,
+  },
+  emptyButtonText: { color: colors.surface, fontWeight: fontWeights.bold },
+  loadError: {
+    backgroundColor: colors.dangerSoft,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  loadErrorContent: { flex: 1 },
+  loadErrorTitle: { color: colors.danger, fontWeight: fontWeights.bold },
+  loadErrorText: { color: colors.text, fontSize: 12, lineHeight: 18, marginTop: spacing.xs },
+  loadErrorButton: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.surface,
+    borderRadius: radii.sm,
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+    paddingHorizontal: spacing.md,
+  },
+  loadErrorButtonText: { color: colors.brand, fontWeight: fontWeights.semibold, fontSize: 13 },
   payButton: {
     backgroundColor: colors.brand,
-    minHeight: 46,
-    borderRadius: 11,
+    minHeight: 50,
+    borderRadius: 12,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

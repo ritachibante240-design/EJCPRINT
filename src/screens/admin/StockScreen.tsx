@@ -1,21 +1,28 @@
 import { formatarDinheiro } from '../../utils/formatters';
-import { colors, fontWeights, radii, spacing } from '../../theme';
+import { colors } from '../../theme';
+import { styles } from './StockScreen.styles';
+import MaterialCard from './stock/MaterialCard';
+import CalculadoraModal from './stock/CalculadoraModal';
+import CompraModal from './stock/CompraModal';
+import EditarStockModal from './stock/EditarStockModal';
+import { formatarQuantidade, formatarCustoUnitario } from '../../utils/stockFormat';
 import { showAppAlert } from '../../components/AppAlert';
 import ActionButton from '../../components/ActionButton';
+import AdminModalHeader from '../../components/AdminModalHeader';
 import TextInput from '../../components/AppTextInput';
 import React, { useCallback, useState } from 'react';
 
 import {
   View,
   Text,
-  StyleSheet,
   FlatList,
+  ActivityIndicator,
   Pressable,
   Modal,
   ScrollView,
 } from 'react-native';
 
-import { Ionicons } from '@expo/vector-icons';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { useFocusEffect } from '@react-navigation/native';
 import { useResponsiveContent } from '../../hooks/useResponsive';
@@ -56,21 +63,6 @@ const unidadesDisponiveis = [
 ];
 
 /** "folhas" → "folha", "unidades" → "unidade", "frascos" → "frasco". */
-function unidadeNoSingular(unidade: string) {
-  const texto = unidade.trim();
-  if (/ões$/i.test(texto)) return texto.replace(/ões$/i, 'ão');
-  return texto.replace(/s$/i, '');
-}
-
-function formatarQuantidade(quantidade: number, unidade: string) {
-  return `${quantidade.toLocaleString('pt-PT', { maximumFractionDigits: 3 })} ${quantidade === 1 ? unidadeNoSingular(unidade) : unidade}`;
-}
-
-function formatarCustoUnitario(valor: number, unidade: string) {
-  const casas = valor > 0 && valor < 1 ? 4 : 2;
-  return `${valor.toLocaleString('pt-PT', { minimumFractionDigits: 2, maximumFractionDigits: casas })} MT por ${unidadeNoSingular(unidade)}`;
-}
-
 export default function StockScreen() {
   const { isDesktop } = useResponsiveContent(20);
   const [itens, setItens] = useState<ItemStock[]>([]);
@@ -108,6 +100,8 @@ export default function StockScreen() {
   const [modalSaida, setModalSaida] = useState(false);
   const [quantidadeSaida, setQuantidadeSaida] = useState('');
   const [motivoSaida, setMotivoSaida] = useState('');
+  const [carregando, setCarregando] = useState(true);
+  const [erroCarregamento, setErroCarregamento] = useState(false);
 
   /** Fecha um formulário e larga o material escolhido (evita que outra janela abra sozinha). */
   function fecharModal(fechar: (aberto: boolean) => void) {
@@ -193,6 +187,7 @@ export default function StockScreen() {
   }
 
   async function carregar() {
+    setCarregando(true);
     try {
       const [dados, historicoPerdas] = await Promise.all([
         listarStock(),
@@ -200,9 +195,13 @@ export default function StockScreen() {
       ]);
       setItens(dados);
       setPerdas(historicoPerdas);
+      setErroCarregamento(false);
     } catch (erro) {
       console.error(erro);
+      setErroCarregamento(true);
       showAppAlert('Stock indisponível', erro instanceof Error ? erro.message : 'Não foi possível carregar o stock online.');
+    } finally {
+      setCarregando(false);
     }
   }
 
@@ -258,7 +257,14 @@ export default function StockScreen() {
     }, [])
   );
 
+  const materiaisARepor = itens.filter(
+    (item) => item.quantidade <= item.stock_minimo,
+  ).length;
+  const resumoDisponivel = itens.length > 0 || (!carregando && !erroCarregamento);
+
   async function guardarItem() {
+    // Evita criar o mesmo material duas vezes com um duplo clique.
+    if (processandoStock) return;
     const quantidadeNumero =
       Number(quantidade.replace(',', '.'));
 
@@ -312,6 +318,7 @@ export default function StockScreen() {
     }
 
     try {
+      setProcessandoStock(true);
       await criarItemStock(
         nome.trim(),
         categoria.trim(),
@@ -338,8 +345,12 @@ export default function StockScreen() {
 
       showAppAlert(
         'Erro',
-        'Não foi possível criar o material.'
+        erro instanceof Error && erro.message
+          ? erro.message
+          : 'Não foi possível criar o material.'
       );
+    } finally {
+      setProcessandoStock(false);
     }
   }
 
@@ -690,113 +701,34 @@ export default function StockScreen() {
     setModalAjuste(true);
   }
 
-  function renderItem({
-    item,
-  }: {
-    item: ItemStock;
-  }) {
-    const stockBaixo =
-      item.quantidade <= item.stock_minimo;
-    const nomeNormalizado = item.nome.trim().toLocaleLowerCase();
-    const ehPapelA4 = ['papel a4', 'a4'].includes(nomeNormalizado);
-    const ehTintaEpson = ['tinta epson l3252', 'tinta-epson l3252'].includes(nomeNormalizado);
-    const unidadeCusto = ehPapelA4 ? 'folha' : ehTintaEpson ? 'frasco' : item.unidade;
-
+  function renderItem({ item }: { item: ItemStock }) {
     return (
-      <View style={styles.materialCard}>
-        <View style={styles.materialHeader}>
-          <View style={styles.materialIcon}><Ionicons name="cube-outline" size={24} color={colors.brand} /></View>
-          <View style={styles.materialInfo}><Text style={styles.materialName}>{item.nome}</Text><Text style={styles.materialCategory}>{item.categoria}</Text></View>
-          {stockBaixo && <View style={styles.lowBadge}><Text style={styles.lowBadgeText}>Repor</Text></View>}
-        </View>
-        <View style={styles.stockArea}><Text style={styles.stockNumber}>{item.quantidade.toLocaleString('pt-PT', { maximumFractionDigits: 6 })}</Text><Text style={styles.stockUnit}>{item.unidade}</Text></View>
-        <Text style={styles.availableText}>disponíveis</Text>
-        {item.categoria.trim().toLocaleLowerCase() === 'encadernação' &&
-          item.nome.trim().toLocaleLowerCase().startsWith('espiral ') && (
-          <>
-            <Text style={styles.initialCostHint}>
-              {typeof item.capacidade_minima_folhas === 'number' && typeof item.capacidade_maxima_folhas === 'number'
-                ? `Capacidade confirmada: ${item.capacidade_minima_folhas}–${item.capacidade_maxima_folhas} folhas físicas por exemplar.`
-                : 'Sem capacidade confirmada. Esta espiral não será oferecida para nenhum pedido.'}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              style={styles.initialCostButton}
-              onPress={() => abrirConfiguracaoCapacidadeEspiral(item)}
-            >
-              <Ionicons name="options-outline" size={18} color={colors.brand} />
-              <Text style={styles.initialCostText}>Configurar compatibilidade da espiral</Text>
-            </Pressable>
-          </>
-        )}
-        {ehTintaEpson && (
-          <Text style={styles.initialCostHint}>
-            Stock único em frascos. Consumo estimado: 1/4.500 por página a preto e branco ou 3/7.500 por página a cores, mais 10% de reserva.
-          </Text>
-        )}
-        {ehTintaEpson && !['frasco', 'frascos'].includes(item.unidade.trim().toLocaleLowerCase()) && (
-          <Pressable
-            accessibilityRole="button"
-            style={styles.initialCostButton}
-            onPress={() => abrirConfiguracaoTinta(item)}
-          >
-            <Ionicons name="options-outline" size={18} color={colors.brand} />
-            <Text style={styles.initialCostText}>Configurar stock da tinta em frascos</Text>
-          </Pressable>
-        )}
-        <View style={styles.divider} />
-        <View style={styles.detailRow}><Text style={styles.detailLabel}>Repor quando chegar a</Text><Text style={styles.detailValue}>{item.stock_minimo} {item.unidade}</Text></View>
-        <View style={styles.detailRow}><Text style={styles.detailLabel}>Custo médio por {unidadeCusto}</Text><Text style={styles.detailValue}>{item.custo_medio > 0 ? formatarDinheiro(item.custo_medio) : 'Ainda não definido'}</Text></View>
-        {(ehPapelA4 || ehTintaEpson) && (
-          <Text style={styles.initialCostHint}>
-            {ehPapelA4
-              ? 'Este valor é o custo de uma folha, não o custo total da impressão.'
-              : 'Este valor é o custo de um frasco; o sistema estima o custo usado em cada impressão.'}
-          </Text>
-        )}
-        <Pressable style={styles.initialCostButton} onPress={() => abrirEdicaoCusto(item)}>
-          <Ionicons name="create-outline" size={18} color={colors.brand} />
-          <Text style={styles.initialCostText}>Editar custo por {unidadeCusto}</Text>
-        </Pressable>
-        <View style={styles.materialActions}>
-          <Pressable
-            style={styles.buyButton}
-            onPress={() => {
-              setItemSelecionado(item);
-              setQuantidadeCompra('');
-              setValorCompra('');
-              setModalCompra(true);
-            }}
-          >
-            <Ionicons name="cart-outline" size={19} color={colors.surface} />
-            <Text style={styles.buyButtonText}>Comprar</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            style={styles.editStockButton}
-            onPress={() => abrirEdicaoStock(item)}
-          >
-            <Ionicons name="create-outline" size={18} color={colors.brand} />
-            <Text style={styles.editStockText}>Editar stock</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Mais opções para ${item.nome}`}
-            style={styles.moreButton}
-            onPress={() => {
-              showAppAlert(item.nome, 'Escolha uma opção', [
-                { text: 'Saída manual', onPress: () => abrirSaida(item) },
-                { text: 'Registar desperdício', onPress: () => abrirDesperdicio(item) },
-                { text: 'Cancelar', style: 'cancel' },
-              ]);
-            }}
-          >
-            <Ionicons name="ellipsis-horizontal" size={20} color={colors.brand} />
-          </Pressable>
-        </View>
-      </View>
+      <MaterialCard
+        item={item}
+        onConfigEspiral={abrirConfiguracaoCapacidadeEspiral}
+        onConfigTinta={abrirConfiguracaoTinta}
+        onEditarCusto={abrirEdicaoCusto}
+        onComprar={(it) => {
+          setItemSelecionado(it);
+          setQuantidadeCompra('');
+          setValorCompra('');
+          setModalCompra(true);
+        }}
+        onEditarStock={abrirEdicaoStock}
+        onSaida={abrirSaida}
+        onDesperdicio={abrirDesperdicio}
+      />
     );
   }
+
+  const modalOverlayStyle = [
+    styles.modalOverlay,
+    isDesktop && styles.modalOverlayDesktop,
+  ];
+  const modalContentStyle = [
+    styles.modalContent,
+    isDesktop && styles.modalContentDesktop,
+  ];
 
   return (
     <>
@@ -810,50 +742,92 @@ export default function StockScreen() {
         renderItem={renderItem}
         ListHeaderComponent={
           <>
-            <View style={styles.header}>
-              <View>
-                <Text style={styles.title}>
-                  Stock
-                </Text>
-
-                <Text style={styles.subtitle}>
-                  Materiais da EJC Print
-                </Text>
+            <View style={styles.pageHeader}>
+              <View style={styles.pageHeaderTextos}>
+                <Text style={styles.etapa}>Gestão de inventário</Text>
+                <Text style={styles.title}>Materiais</Text>
+                <Text style={styles.subtitle}>Inventário, custos e movimentos.</Text>
               </View>
 
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Adicionar novo material"
                 style={styles.addButton}
                 onPress={abrirNovoMaterial}
               >
+                <MaterialCommunityIcons name="plus" size={19} color={colors.surface} />
                 <Text style={styles.addButtonText}>
-                  + Novo
+                  {isDesktop ? 'Novo material' : 'Novo'}
                 </Text>
               </Pressable>
             </View>
 
-            <Text style={styles.instruction}>
-              Selecione um material para registar movimentos. Folhas são contadas em unidades inteiras.
-            </Text>
-            <Pressable style={styles.calculatorButton} onPress={() => setModalCalculadora(true)}>
-              <Ionicons name="calculator-outline" size={19} color={colors.brand} />
+            {/* Cartão de destaque: quantos materiais há e quantos precisam de reposição. */}
+            <View style={styles.destaque}>
+              <View style={styles.luz} pointerEvents="none" />
+              <View style={styles.destaqueMetric}>
+                <Text style={styles.destaqueValor}>{resumoDisponivel ? itens.length : '—'}</Text>
+                <Text style={styles.destaqueRotulo}>Materiais registados</Text>
+              </View>
+              <View style={styles.destaqueDivisor} />
+              <View style={styles.destaqueMetric}>
+                <Text style={[styles.destaqueValor, materiaisARepor > 0 && styles.destaqueValorAviso]}>
+                  {resumoDisponivel ? materiaisARepor : '—'}
+                </Text>
+                <Text style={styles.destaqueRotulo}>A repor</Text>
+              </View>
+            </View>
+
+            <Pressable accessibilityRole="button" style={styles.calculatorButton} onPress={() => setModalCalculadora(true)}>
+              <View style={styles.calculatorIcone}>
+                <MaterialCommunityIcons name="calculator-variant-outline" size={20} color={colors.brand} />
+              </View>
               <Text style={styles.calculatorButtonText}>Calculadora de custos de impressão</Text>
+              <MaterialCommunityIcons name="chevron-right" size={20} color={colors.subtle} />
             </Pressable>
+
+            <Text style={styles.sectionTitle}>Materiais em stock</Text>
           </>
         }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyIcon}>
-              📦
-            </Text>
-
-            <Text style={styles.emptyTitle}>
-              Stock vazio
-            </Text>
-
-            <Text style={styles.emptyText}>
-              Adicione o primeiro material.
-            </Text>
-          </View>
+          carregando ? (
+            <View style={styles.empty}>
+              <ActivityIndicator size="large" color={colors.brand} />
+              <Text style={styles.emptyText}>A carregar materiais...</Text>
+            </View>
+          ) : erroCarregamento ? (
+            <View style={styles.empty}>
+              <MaterialCommunityIcons name="cloud-off-outline" size={40} color={colors.warning} />
+              <Text style={styles.emptyTitle}>Materiais indisponíveis</Text>
+              <Text style={styles.emptyText}>
+                Verifique a ligação e tente novamente.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.emptyAction}
+                onPress={() => void carregar()}
+              >
+                <MaterialCommunityIcons name="refresh" size={18} color={colors.surface} />
+                <Text style={styles.emptyActionText}>Tentar novamente</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.empty}>
+              <MaterialCommunityIcons name="cube-outline" size={44} color={colors.brand} />
+              <Text style={styles.emptyTitle}>Nenhum material registado</Text>
+              <Text style={styles.emptyText}>
+                Adicione o primeiro material para começar o controlo do inventário.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.emptyAction}
+                onPress={abrirNovoMaterial}
+              >
+                <MaterialCommunityIcons name="plus" size={19} color={colors.surface} />
+                <Text style={styles.emptyActionText}>Adicionar material</Text>
+              </Pressable>
+            </View>
+          )
         }
         ListFooterComponent={
           perdas.length > 0 ? (
@@ -891,21 +865,23 @@ export default function StockScreen() {
       <Modal
         visible={modalNovo}
         transparent
-        animationType="fade"
+        animationType={isDesktop ? 'fade' : 'slide'}
         onRequestClose={() =>
           setModalNovo(false)
         }
       >
-        <View style={styles.overlay}>
-          <View style={[styles.modal, styles.formModal]}>
+        <View style={modalOverlayStyle}>
+          <View style={[modalContentStyle, styles.formModal]}>
             <ScrollView
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.formContent}
             >
-            <Text style={styles.modalTitle}>
-              Novo material
-            </Text>
-            <Text style={{ color: colors.subtle, fontSize: 12, lineHeight: 18, marginBottom: spacing.md }}>
+            <AdminModalHeader
+              title="Novo material"
+              subtitle="Adicione o material e defina o nível para reposição."
+              onClose={() => setModalNovo(false)}
+            />
+            <Text style={styles.formHint}>
               Cadastre as capas e espirais com a categoria Encadernação e unidade unidades. Espirais sem capacidade confirmada na embalagem/fornecedor não serão oferecidas nos pedidos.
             </Text>
 
@@ -921,6 +897,8 @@ export default function StockScreen() {
             <View style={styles.choiceGroup}>
               {categoriasDisponiveis.map((opcao) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: categoria === opcao }}
                   key={opcao}
                   style={[
                     styles.choiceButton,
@@ -944,6 +922,8 @@ export default function StockScreen() {
             <View style={styles.choiceGroup}>
               {unidadesDisponiveis.map((opcao) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: unidade === opcao }}
                   key={opcao}
                   style={[
                     styles.choiceButton,
@@ -981,23 +961,18 @@ export default function StockScreen() {
               onChangeText={setStockMinimo}
             />
 
-            <Pressable
-              style={styles.primaryButton}
+            <ActionButton
+              title="Guardar material"
+              loading={processandoStock}
               onPress={guardarItem}
-            >
-              <Text style={styles.primaryText}>
-                Guardar material
-              </Text>
-            </Pressable>
-
+              style={styles.confirmButton}
+            />
             <Pressable
-              onPress={() =>
-                setModalNovo(false)
-              }
+              accessibilityRole="button"
+              style={styles.cancelButton}
+              onPress={() => setModalNovo(false)}
             >
-              <Text style={styles.cancel}>
-                Cancelar
-              </Text>
+              <Text style={styles.cancel}>Cancelar</Text>
             </Pressable>
             </ScrollView>
           </View>
@@ -1005,19 +980,13 @@ export default function StockScreen() {
       </Modal>
 
       <Modal visible={modalSaida} transparent animationType="slide" onRequestClose={() => fecharModal(setModalSaida)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Saída manual</Text>
-                <Text style={styles.modalSubtitle}>
-                  {itemSelecionado?.nome} · Stock atual: {itemSelecionado?.quantidade} {itemSelecionado?.unidade}
-                </Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalSaida)}>
-                <Ionicons name="close" size={28} color={colors.brand} />
-              </Pressable>
-            </View>
+        <View style={modalOverlayStyle}>
+          <View style={modalContentStyle}>
+            <AdminModalHeader
+              title="Saída manual"
+              subtitle={`${itemSelecionado?.nome} · Stock atual: ${itemSelecionado?.quantidade} ${itemSelecionado?.unidade}`}
+              onClose={() => fecharModal(setModalSaida)}
+            />
             <Text style={styles.initialCostHint}>
               Use para material retirado fora dos pedidos (uso interno, oferta, transferência). Material estragado deve ser registado como desperdício.
             </Text>
@@ -1036,32 +1005,28 @@ export default function StockScreen() {
         </View>
       </Modal>
 
-      <Modal visible={modalCompra} transparent animationType="slide" onRequestClose={() => fecharModal(setModalCompra)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}><View><Text style={styles.modalTitle}>Comprar material</Text><Text style={styles.modalSubtitle}>{itemSelecionado?.nome}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalCompra)}><Ionicons name="close" size={28} color={colors.brand} /></Pressable></View>
-            <Text style={styles.inputLabel}>Quantidade comprada</Text>
-            <TextInput style={styles.input} keyboardType="decimal-pad" placeholder={`Quantidade em ${itemSelecionado?.unidade ?? 'unidades'}`} value={quantidadeCompra} onChangeText={setQuantidadeCompra} />
-            <Text style={styles.inputLabel}>Quanto pagou?</Text>
-            <TextInput style={styles.input} keyboardType="decimal-pad" placeholder="Valor total em MT" value={valorCompra} onChangeText={setValorCompra} />
-            {Number(quantidadeCompra.replace(',', '.')) > 0 && Number(valorCompra.replace(',', '.')) > 0 && <View style={styles.calculationBox}><Text style={styles.calculationLabel}>Custo unitário desta compra</Text><Text style={styles.calculationValue}>{formatarCustoUnitario(Number(valorCompra.replace(',', '.')) / Number(quantidadeCompra.replace(',', '.')), itemSelecionado?.unidade ?? 'unidades')}</Text></View>}
-            <ActionButton title="Confirmar compra" loading={processandoStock} onPress={pedirConfirmacaoCompra} style={styles.confirmButton} />
-          </View>
-        </View>
-      </Modal>
+      <CompraModal
+        visible={modalCompra}
+        onClose={() => fecharModal(setModalCompra)}
+        overlayStyle={modalOverlayStyle}
+        contentStyle={modalContentStyle}
+        item={itemSelecionado}
+        quantidade={quantidadeCompra}
+        onQuantidade={setQuantidadeCompra}
+        valor={valorCompra}
+        onValor={setValorCompra}
+        processando={processandoStock}
+        onConfirmar={pedirConfirmacaoCompra}
+      />
 
       <Modal visible={modalCustoUnitario} transparent animationType="slide" onRequestClose={() => fecharModal(setModalCustoUnitario)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Editar custo unitário</Text>
-                <Text style={styles.modalSubtitle}>{itemSelecionado?.nome}</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalCustoUnitario)}>
-                <Ionicons name="close" size={28} color={colors.brand} />
-              </Pressable>
-            </View>
+        <View style={modalOverlayStyle}>
+          <View style={modalContentStyle}>
+            <AdminModalHeader
+              title="Editar custo unitário"
+              subtitle={itemSelecionado?.nome}
+              onClose={() => fecharModal(setModalCustoUnitario)}
+            />
             <Text style={styles.inputLabel}>Custo por {itemSelecionado?.unidade} (MT)</Text>
             <TextInput
               style={styles.input}
@@ -1077,18 +1042,14 @@ export default function StockScreen() {
       </Modal>
 
       <Modal visible={modalConfigurarTinta} transparent animationType="slide" onRequestClose={() => fecharModal(setModalConfigurarTinta)}>
-        <View style={styles.modalOverlay}>
-          <ScrollView contentContainerStyle={styles.configInkOverlay} keyboardShouldPersistTaps="handled">
-            <View style={styles.modalContent}>
-              <View style={styles.modalHeader}>
-                <View>
-                  <Text style={styles.modalTitle}>Configurar tinta em frascos</Text>
-                  <Text style={styles.modalSubtitle}>{itemSelecionado?.nome}</Text>
-                </View>
-                <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalConfigurarTinta)}>
-                  <Ionicons name="close" size={28} color={colors.brand} />
-                </Pressable>
-              </View>
+        <View style={modalOverlayStyle}>
+          <ScrollView contentContainerStyle={[styles.configInkOverlay, isDesktop && styles.configInkOverlayDesktop]} keyboardShouldPersistTaps="handled">
+            <View style={modalContentStyle}>
+              <AdminModalHeader
+                title="Configurar tinta em frascos"
+                subtitle={itemSelecionado?.nome}
+                onClose={() => fecharModal(setModalConfigurarTinta)}
+              />
               <Text style={styles.initialCostHint}>Conte o total de frascos que quer controlar neste stock único. A quantidade anterior, que pode estar em pacotes, não será convertida automaticamente.</Text>
               <Text style={styles.inputLabel}>Frascos disponíveis agora</Text>
               <TextInput style={styles.input} keyboardType="decimal-pad" placeholder="Número de frascos" value={quantidadeFrascos} onChangeText={setQuantidadeFrascos} />
@@ -1104,17 +1065,13 @@ export default function StockScreen() {
       </Modal>
 
       <Modal visible={modalCapacidadeEspiral} transparent animationType="slide" onRequestClose={() => fecharModal(setModalCapacidadeEspiral)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>Compatibilidade da espiral</Text>
-                <Text style={styles.modalSubtitle}>{itemSelecionado?.nome}</Text>
-              </View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalCapacidadeEspiral)}>
-                <Ionicons name="close" size={28} color={colors.brand} />
-              </Pressable>
-            </View>
+        <View style={modalOverlayStyle}>
+          <View style={modalContentStyle}>
+            <AdminModalHeader
+              title="Compatibilidade da espiral"
+              subtitle={itemSelecionado?.nome}
+              onClose={() => fecharModal(setModalCapacidadeEspiral)}
+            />
             <Text style={styles.initialCostHint}>
               Preencha somente a capacidade real indicada na embalagem ou confirmada pelo fornecedor. O sistema compara com as folhas físicas que serão usadas no pedido; não existe valor padrão.
             </Text>
@@ -1139,380 +1096,39 @@ export default function StockScreen() {
         </View>
       </Modal>
 
-      <Modal visible={modalCalculadora} transparent animationType="slide" onRequestClose={() => setModalCalculadora(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <View><Text style={styles.modalTitle}>Calculadora de custos</Text><Text style={styles.modalSubtitle}>Estimativa para próximas impressões</Text></View>
-              <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => setModalCalculadora(false)}><Ionicons name="close" size={28} color={colors.brand} /></Pressable>
-            </View>
-            <View style={styles.calculationBox}>
-              <Text style={styles.calculationLabel}>Valores de referência</Text>
-              <Text style={styles.calculatorDetail}>Papel A4: 0,70 MT por folha</Text>
-              <Text style={styles.calculatorDetail}>Tinta preta: custo do frasco ÷ 4.500 páginas (referência: 200 MT)</Text>
-              <Text style={styles.calculatorDetail}>Impressão a cores: 3 frascos ÷ 7.500 páginas (referência: 600 MT)</Text>
-              <Text style={styles.calculatorDetail}>Reserva para desperdício e limpeza: 10%</Text>
-            </View>
-            <View style={styles.calculationBox}>
-              <Text style={styles.calculationLabel}>Custo estimado por página simples, com reserva</Text>
-              <Text style={styles.calculationValue}>Preto e branco: {((0.7 + 200 / 4500) * 1.1).toFixed(3)} MT</Text>
-              <Text style={styles.calculationValue}>A cores: {((0.7 + 600 / 7500) * 1.1).toFixed(3)} MT</Text>
-            </View>
-            <Text style={styles.initialCostHint}>O servidor calcula o papel pelas folhas usadas e aplica o custo atual da tinta registado no stock. Aplicar os valores padrão repõe os custos de referência; as impressões anteriores mantêm os custos guardados.</Text>
-            <ActionButton title="Aplicar custos para próximos pedidos" loading={processandoStock} onPress={pedirConfirmacaoAplicacaoCustos} style={styles.confirmButton} />
-          </View>
-        </View>
-      </Modal>
+      <CalculadoraModal
+        visible={modalCalculadora}
+        onClose={() => setModalCalculadora(false)}
+        overlayStyle={modalOverlayStyle}
+        contentStyle={modalContentStyle}
+        processando={processandoStock}
+        onAplicar={pedirConfirmacaoAplicacaoCustos}
+      />
 
       <Modal visible={modalDesperdicio} transparent animationType="slide" onRequestClose={() => fecharModal(setModalDesperdicio)}>
-        <View style={styles.modalOverlay}><View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <View><Text style={styles.modalTitle}>Registar desperdício</Text><Text style={styles.modalSubtitle}>{itemSelecionado?.nome} · Stock atual: {itemSelecionado?.quantidade} {itemSelecionado?.unidade}</Text></View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalDesperdicio)}><Ionicons name="close" size={28} color={colors.brand} /></Pressable>
-          </View>
+        <View style={modalOverlayStyle}><View style={modalContentStyle}>
+          <AdminModalHeader
+            title="Registar desperdício"
+            subtitle={`${itemSelecionado?.nome} · Stock atual: ${itemSelecionado?.quantidade} ${itemSelecionado?.unidade}`}
+            onClose={() => fecharModal(setModalDesperdicio)}
+          />
           <Text style={styles.inputLabel}>Quantidade perdida</Text><TextInput style={styles.input} keyboardType="number-pad" value={quantidadeDesperdicio} onChangeText={setQuantidadeDesperdicio} placeholder="Quantidade" />
           <Text style={styles.inputLabel}>Motivo</Text><TextInput style={styles.input} value={motivoDesperdicio} onChangeText={setMotivoDesperdicio} placeholder="Descreva o que aconteceu" />
           <ActionButton title="Confirmar desperdício" loading={processandoStock} onPress={pedirConfirmacaoDesperdicio} style={styles.confirmButton} />
         </View></View>
       </Modal>
 
-      <Modal visible={modalAjuste} transparent animationType="slide" onRequestClose={() => fecharModal(setModalAjuste)}>
-        <View style={styles.modalOverlay}><View style={styles.modalContent}>
-          <View style={styles.modalHeader}>
-            <View><Text style={styles.modalTitle}>Editar stock</Text><Text style={styles.modalSubtitle}>{itemSelecionado?.nome}</Text></View>
-            <Pressable accessibilityRole="button" accessibilityLabel="Fechar" onPress={() => fecharModal(setModalAjuste)}><Ionicons name="close" size={28} color={colors.brand} /></Pressable>
-          </View>
-          <Text style={styles.inputLabel}>Quantidade física atual ({itemSelecionado?.unidade})</Text><TextInput style={styles.input} keyboardType={itemSelecionado?.unidade.trim().toLocaleLowerCase() === 'folhas' ? 'number-pad' : 'decimal-pad'} value={quantidadeReal} onChangeText={setQuantidadeReal} placeholder="Informe a quantidade contada" />
-          <Text style={styles.initialCostHint}>Este ajuste regista a diferença do inventário. Não será classificado automaticamente como desperdício.</Text>
-          <ActionButton title="Guardar stock atualizado" loading={processandoStock} onPress={pedirConfirmacaoAjuste} style={styles.confirmButton} />
-        </View></View>
-      </Modal>
+      <EditarStockModal
+        visible={modalAjuste}
+        onClose={() => fecharModal(setModalAjuste)}
+        overlayStyle={modalOverlayStyle}
+        contentStyle={modalContentStyle}
+        item={itemSelecionado}
+        quantidade={quantidadeReal}
+        onQuantidade={setQuantidadeReal}
+        processando={processandoStock}
+        onConfirmar={pedirConfirmacaoAjuste}
+      />
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-
-  content: {
-    padding: spacing.xl,
-    paddingBottom: 40,
-  },
-
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  title: {
-    fontSize: 28,
-    fontWeight: fontWeights.bold,
-    color: colors.brand,
-  },
-
-  subtitle: {
-    color: colors.subtle,
-    marginTop: 3,
-  },
-
-  addButton: {
-    backgroundColor: colors.brand,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: 11,
-    borderRadius: radii.sm,
-  },
-
-  addButtonText: {
-    color: colors.surface,
-    fontWeight: fontWeights.bold,
-  },
-
-  instruction: {
-    color: colors.muted,
-    marginVertical: spacing.xl,
-  },
-  calculatorButton: { minHeight: 48, borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, marginBottom: 18 },
-  calculatorButtonText: { color: colors.brand, fontWeight: fontWeights.bold },
-
-  card: {
-    backgroundColor: colors.surface,
-    padding: 18,
-    borderRadius: radii.lg,
-    marginBottom: spacing.md,
-  },
-
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-
-  quantityRow: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 10,
-    marginTop: 14,
-  },
-
-  itemName: {
-    color: colors.brand,
-    fontSize: 17,
-    fontWeight: fontWeights.bold,
-  },
-
-  category: {
-    color: colors.subtle,
-    marginTop: 3,
-  },
-
-  quantity: {
-    fontSize: 26,
-    fontWeight: fontWeights.bold,
-    color: colors.success,
-  },
-
-  unitBadge: {
-    backgroundColor: colors.brandSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-  },
-
-  unitText: {
-    color: '#486581',
-    fontSize: 13,
-    fontWeight: fontWeights.semibold,
-  },
-
-  lowQuantity: {
-    color: colors.danger,
-  },
-
-  minimumRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.sm,
-  },
-
-  minimumLabel: {
-    color: colors.subtle,
-    fontSize: 12,
-  },
-
-  minimum: {
-    color: colors.muted,
-    fontSize: 12,
-    fontWeight: fontWeights.semibold,
-  },
-
-  cost: {
-    color: colors.muted,
-    fontSize: 12,
-    marginTop: 5,
-  },
-
-  warning: {
-    backgroundColor: colors.dangerSoft,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: radii.xxl,
-  },
-
-  warningText: {
-    color: colors.danger,
-    fontSize: 11,
-    fontWeight: fontWeights.bold,
-  },
-
-  empty: {
-    alignItems: 'center',
-    marginTop: 70,
-  },
-
-  emptyIcon: {
-    fontSize: 45,
-  },
-
-  emptyTitle: {
-    color: colors.brand,
-    fontSize: 20,
-    fontWeight: fontWeights.bold,
-    marginTop: 10,
-  },
-
-  emptyText: {
-    color: colors.subtle,
-    marginTop: spacing.xs,
-  },
-
-  overlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-    justifyContent: 'center',
-    padding: spacing.xxl,
-  },
-
-  modal: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    padding: spacing.xl,
-  },
-
-  formModal: {
-    maxHeight: '88%',
-  },
-
-  formContent: {
-    paddingBottom: 6,
-  },
-
-  modalTitle: {
-    color: colors.brand,
-    fontSize: 22,
-    fontWeight: fontWeights.bold,
-    marginBottom: 15,
-  },
-
-  input: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 11,
-    padding: 14,
-    marginBottom: 10,
-  },
-
-  formLabel: {
-    color: colors.text,
-    fontWeight: fontWeights.semibold,
-    marginTop: spacing.sm,
-    marginBottom: 7,
-  },
-
-  choiceGroup: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 7,
-    marginBottom: spacing.sm,
-  },
-
-  choiceButton: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: spacing.sm,
-    borderRadius: 9,
-  },
-
-  choiceSelected: {
-    backgroundColor: colors.brand,
-    borderColor: colors.brand,
-  },
-
-  choiceText: {
-    color: '#486581',
-    fontSize: 12,
-  },
-
-  choiceTextSelected: {
-    color: colors.surface,
-    fontWeight: fontWeights.bold,
-  },
-
-  primaryButton: {
-    backgroundColor: colors.brand,
-    padding: 15,
-    borderRadius: 11,
-    alignItems: 'center',
-    marginTop: 5,
-  },
-
-  lossHistory: {
-    marginTop: spacing.xl,
-  },
-
-  lossHistoryTitle: {
-    color: colors.brand,
-    fontSize: 18,
-    fontWeight: fontWeights.bold,
-    marginBottom: 10,
-  },
-
-  lossCard: {
-    backgroundColor: colors.warningSoft,
-    padding: 14,
-    borderRadius: radii.md,
-    marginBottom: spacing.sm,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-
-  lossMaterial: {
-    color: colors.text,
-    fontWeight: fontWeights.semibold,
-  },
-
-  lossDetail: {
-    color: colors.subtle,
-    fontSize: 12,
-    marginTop: spacing.xs,
-  },
-
-  lossQuantity: {
-    color: colors.warning,
-    fontWeight: fontWeights.bold,
-  },
-
-  primaryText: {
-    color: colors.surface,
-    fontWeight: fontWeights.bold,
-  },
-
-  cancel: {
-    textAlign: 'center',
-    color: colors.muted,
-    marginTop: 18,
-  },
-
-  materialCard: { backgroundColor: colors.surface, borderRadius: radii.xl, padding: 18, marginBottom: 14 },
-  materialHeader: { flexDirection: 'row', alignItems: 'center' },
-  materialIcon: { width: 46, height: 46, borderRadius: 13, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
-  materialInfo: { flex: 1, marginLeft: spacing.md },
-  materialName: { color: colors.brand, fontSize: 18, fontWeight: fontWeights.bold },
-  materialCategory: { color: colors.subtle, marginTop: 2 },
-  lowBadge: { backgroundColor: colors.warningSoft, paddingHorizontal: 10, paddingVertical: 5, borderRadius: radii.xxl },
-  lowBadgeText: { color: colors.warning, fontSize: 12, fontWeight: fontWeights.bold },
-  stockArea: { flexDirection: 'row', alignItems: 'baseline', marginTop: spacing.xl },
-  stockNumber: { color: colors.success, fontSize: 34, fontWeight: fontWeights.bold },
-  stockUnit: { color: colors.muted, fontSize: 16, marginLeft: 7 },
-  availableText: { color: colors.subtle, marginTop: 2 },
-  divider: { height: 1, backgroundColor: colors.border, marginVertical: spacing.lg },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 9 },
-  detailLabel: { color: colors.subtle },
-  detailValue: { color: '#334E68', fontWeight: fontWeights.semibold },
-  materialActions: { flexDirection: 'row', gap: 8, marginTop: 14 },
-  buyButton: { flex: 1, backgroundColor: colors.brand, minHeight: 48, borderRadius: 11, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7 },
-  buyButtonText: { color: colors.surface, fontWeight: fontWeights.bold },
-  editStockButton: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 11, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5 },
-  editStockText: { color: colors.brand, fontSize: 12, fontWeight: fontWeights.bold },
-  moreButton: { width: 48, minHeight: 48, borderWidth: 1, borderColor: colors.border, borderRadius: 11, flexDirection: 'row', justifyContent: 'center', alignItems: 'center' },
-  modalOverlay: { flex: 1, backgroundColor: 'rgba(16,42,67,0.35)', justifyContent: 'flex-end' },
-  configInkOverlay: { flexGrow: 1, justifyContent: 'flex-end' },
-  modalContent: { backgroundColor: colors.surface, padding: 22, paddingBottom: 35, borderTopLeftRadius: 25, borderTopRightRadius: 25, width: '100%', maxWidth: 640, alignSelf: 'center' },
-  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 25 },
-  modalSubtitle: { color: colors.muted, marginTop: spacing.xs },
-  inputLabel: { color: colors.text, fontWeight: fontWeights.semibold, marginBottom: 7, marginTop: 10 },
-  calculationBox: { backgroundColor: colors.brandSoft, borderRadius: radii.md, padding: 14, marginTop: 15 },
-  calculationLabel: { color: colors.muted, fontSize: 12 },
-  calculationValue: { color: colors.brand, fontSize: 18, fontWeight: fontWeights.bold, marginTop: 3 },
-  calculatorDetail: { color: '#334E68', marginTop: 7 },
-  confirmButton: { backgroundColor: colors.brand, minHeight: 55, borderRadius: radii.md, marginTop: spacing.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-  confirmButtonText: { color: colors.surface, fontSize: 16, fontWeight: fontWeights.bold },
-  initialCostButton: { minHeight: 44, borderWidth: 1, borderColor: colors.border, borderRadius: radii.sm, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 6 },
-  initialCostText: { color: colors.brand, fontWeight: fontWeights.bold },
-  initialCostHint: { color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: spacing.md },
-});

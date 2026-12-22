@@ -1,99 +1,241 @@
 import React from 'react';
-import { colors, fontWeights, radii, spacing } from '../../theme';
-import { Image, ScrollView, View, Text, StyleSheet, Pressable } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { colors } from '../../theme';
 import { useResponsiveContent } from '../../hooks/useResponsive';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { abrirPoliticaPrivacidade } from '../../utils/privacyPolicy';
+import PrivacyPolicyLink from '../../components/PrivacyPolicyLink';
+import BarraCliente from '../../components/BarraCliente';
+
+type NomeIcone = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+// Mesma linguagem visual dos ecrãs de acesso: azul-escuro com luz suave,
+// títulos em Fraunces e ícones da família Material Community.
+const FONTE_TITULO = 'FrauncesSemiBold';
+const LOGO = require('../../../assets/ejc-print-logo.png');
+
+const VANTAGENS: { icone: NomeIcone; titulo: string; texto: string }[] = [
+  { icone: 'lightning-bolt-outline', titulo: 'Rápido', texto: 'Atendimento' },
+  { icone: 'check-decagram-outline', titulo: 'Qualidade', texto: 'Garantida' },
+  { icone: 'cash-check', titulo: 'Preços', texto: 'Acessíveis' },
+];
+
+const SERVICOS: { icone: NomeIcone; nome: string }[] = [
+  { icone: 'printer-outline', nome: 'Impressão' },
+  { icone: 'file-multiple-outline', nome: 'Fotocópia' },
+  { icone: 'book-open-page-variant-outline', nome: 'Encadernação' },
+  { icone: 'scanner', nome: 'Digitalização' },
+];
 
 export default function InicioScreen({ navigation }: any) {
   const { isDesktop } = useResponsiveContent(20);
-  const insets = useSafeAreaInsets();
+
   return (
-    <View style={styles.screen}>
+    <View style={styles.ecra}>
       <ScrollView
-        style={styles.container}
-        contentContainerStyle={[styles.content, isDesktop && { maxWidth: 900, width: '100%', alignSelf: 'center' }]}
+        style={styles.pagina}
+        contentContainerStyle={[styles.conteudo, isDesktop && styles.conteudoDesktop]}
         showsVerticalScrollIndicator={false}
       >
-      <View style={styles.header}>
-        <View>
-          <Pressable onLongPress={() => navigation.navigate('LoginAdministrador')}><Image source={require('../../../assets/ejc-print-logo.png')} style={styles.logoImage} resizeMode="contain" /></Pressable>
-          <Text style={styles.subtitle}>Impressão e serviços</Text>
+        <View style={styles.cabecalho}>
+          <Pressable
+            accessibilityRole="imagebutton"
+            accessibilityLabel="Logótipo EJC Print"
+            onLongPress={() => navigation.navigate('LoginAdministrador')}
+          >
+            <Image source={LOGO} style={styles.logo} resizeMode="contain" />
+          </Pressable>
+          <Text style={styles.subtitulo}>Impressão e serviços</Text>
         </View>
-        <Ionicons name="print-outline" size={30} color={colors.brand} />
-      </View>
-      <Text style={styles.kicker}>ATENDIMENTO EJC PRINT</Text>
-      <Text style={styles.welcome}>Como podemos ajudar?</Text>
-      <Text style={styles.description}>Envie o seu pedido de impressão de forma simples e rápida.</Text>
-      <View style={styles.card}>
-        <View style={styles.cardHeading}>
-          <View style={styles.iconBox}><Ionicons name="document-text-outline" size={25} color={colors.brand} /></View>
-          <View style={styles.cardHeadingText}><Text style={styles.cardTitle}>Novo pedido</Text><Text style={styles.cardMeta}>Impressão e serviços</Text></View>
+
+        <View style={[styles.hero, isDesktop && styles.heroDesktop]}>
+          <View pointerEvents="none" style={styles.luz} />
+          <View style={isDesktop ? styles.heroColunas : undefined}>
+            <View style={isDesktop ? styles.heroTexto : undefined}>
+              <Text style={styles.heroEtapa}>Bem-vindo</Text>
+              <Text style={[styles.heroTitulo, isDesktop && styles.heroTituloDesktop]}>
+                Como podemos{'\n'}
+                <Text style={styles.heroTituloDestaque}>ajudar hoje?</Text>
+              </Text>
+              <Text style={styles.heroDescricao}>
+                Envie o seu pedido de impressão de forma simples e rápida.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Fazer um novo pedido de impressão"
+                onPress={() => navigation.navigate('NovoPedido')}
+                style={({ hovered, pressed }: any) => [
+                  styles.botao,
+                  isDesktop && styles.botaoDesktop,
+                  hovered && styles.botaoHover,
+                  pressed && styles.botaoPressed,
+                ]}
+              >
+                <MaterialCommunityIcons name="file-document-outline" size={20} color={colors.brand} />
+                <Text style={styles.botaoTexto}>Fazer pedido</Text>
+                <MaterialCommunityIcons name="arrow-right" size={19} color={colors.brand} />
+              </Pressable>
+            </View>
+
+            {isDesktop ? (
+              // No computador os serviços ocupam a metade direita, que de outro modo ficava vazia.
+              <View style={styles.grelha}>
+                {SERVICOS.map((servico) => (
+                  <View key={servico.nome} style={styles.grelhaItem}>
+                    <MaterialCommunityIcons name={servico.icone} size={22} color="#C9D8F0" />
+                    <Text style={styles.grelhaNome}>{servico.nome}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          {!isDesktop ? (
+            <View style={styles.servicos}>
+              {SERVICOS.map((servico) => (
+                <View key={servico.nome} style={styles.servico}>
+                  <MaterialCommunityIcons name={servico.icone} size={17} color="#C9D8F0" />
+                  <Text style={styles.servicoNome}>{servico.nome}</Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
         </View>
-        <Text style={styles.cardDescription}>Envie o documento, escolha o serviço e receba o valor estimado.</Text>
-        <Pressable style={styles.primaryButton} onPress={() => navigation.navigate('NovoPedido')}>
-          <Text style={styles.primaryText}>Fazer pedido</Text><Ionicons name="arrow-forward" size={19} color={colors.surface} />
-        </Pressable>
-      </View>
-      <View style={styles.highlights}>
-        <View style={styles.highlight}><Ionicons name="flash-outline" size={21} color={colors.success} /><Text style={styles.highlightTitle}>Rápido</Text><Text style={styles.highlightText}>Atendimento</Text></View>
-        <View style={styles.highlight}><Ionicons name="checkmark-circle-outline" size={21} color={colors.success} /><Text style={styles.highlightTitle}>Qualidade</Text><Text style={styles.highlightText}>Garantida</Text></View>
-        <View style={styles.highlight}><Ionicons name="pricetag-outline" size={21} color={colors.success} /><Text style={styles.highlightTitle}>Preços</Text><Text style={styles.highlightText}>Acessíveis</Text></View>
-      </View>
-      <Pressable
-        accessibilityRole="link"
-        style={styles.privacyLink}
-        onPress={() => void abrirPoliticaPrivacidade()}
-      >
-        <Text style={styles.privacyLinkText}>Política de privacidade</Text>
-      </Pressable>
+
+        <View style={styles.vantagens}>
+          {VANTAGENS.map((item) => (
+            <View key={item.titulo} style={styles.vantagem}>
+              <View style={styles.vantagemIcone}>
+                <MaterialCommunityIcons name={item.icone} size={21} color={colors.success} />
+              </View>
+              <Text style={styles.vantagemTitulo}>{item.titulo}</Text>
+              <Text style={styles.vantagemTexto}>{item.texto}</Text>
+            </View>
+          ))}
+        </View>
+
+        <PrivacyPolicyLink style={styles.privacidade} />
+        <Text style={styles.rodape}>© {new Date().getFullYear()} EJC Print · Impressão e serviços</Text>
       </ScrollView>
-      <View style={[styles.bottomBar, { height: 72 + insets.bottom, paddingBottom: 8 + insets.bottom }, isDesktop && { maxWidth: 680, width: '100%', alignSelf: 'center', borderRadius: radii.lg, marginBottom: 14, borderWidth: 1, borderColor: colors.border }]}>
-        <Pressable style={styles.bottomItem} onPress={() => navigation.navigate('Acesso')}>
-          <Ionicons name="home" size={23} color={colors.brand} />
-          <Text style={styles.bottomActive}>Início</Text>
-        </Pressable>
-        <Pressable style={styles.bottomItem} onPress={() => navigation.navigate('Servicos')}>
-          <Ionicons name="pricetag-outline" size={23} color={colors.subtle} />
-          <Text style={styles.bottomText}>Serviços</Text>
-        </Pressable>
-        <Pressable style={styles.bottomItem} onPress={() => navigation.navigate('MeusPedidos')}>
-          <Ionicons name="receipt-outline" size={23} color={colors.subtle} />
-          <Text style={styles.bottomText}>Pedidos</Text>
-        </Pressable>
-      </View>
+
+      <BarraCliente ativa="Inicio" isDesktop={isDesktop} navigation={navigation} />
     </View>
   );
 }
 
+const transicao =
+  Platform.OS === 'web'
+    ? ({ transitionProperty: 'background-color, transform, box-shadow', transitionDuration: '180ms' } as any)
+    : {};
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.background },
-  container: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.xl, paddingTop: 22, paddingBottom: 100 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: spacing.xl, marginBottom: spacing.xxxl, borderBottomWidth: 1, borderBottomColor: colors.border },
-  logoImage: { height: 55, width: 158 },
-  subtitle: { fontSize: 15, color: colors.subtle, marginTop: spacing.xs },
-  welcome: { fontSize: 32, fontWeight: fontWeights.bold, color: colors.brand },
-  description: { fontSize: 16, color: colors.subtle, marginTop: 5, marginBottom: spacing.xl },
-  kicker: { color: colors.success, fontSize: 12, fontWeight: fontWeights.bold, letterSpacing: 1.1, marginBottom: 7 },
-  card: { backgroundColor: colors.surface, padding: spacing.xl, borderRadius: radii.xl, marginBottom: 14, borderWidth: 1, borderColor: colors.border },
-  cardHeading: { flexDirection: 'row', alignItems: 'center' },
-  iconBox: { width: 54, height: 54, borderRadius: radii.lg, backgroundColor: colors.brandSoft, alignItems: 'center', justifyContent: 'center' },
-  cardHeadingText: { marginLeft: 14 },
-  cardTitle: { color: colors.brand, fontSize: 19, fontWeight: fontWeights.bold },
-  cardMeta: { color: colors.subtle, fontSize: 14, marginTop: spacing.xs },
-  cardDescription: { color: colors.muted, marginTop: spacing.lg, lineHeight: 21, fontSize: 15 },
-  primaryButton: { backgroundColor: colors.brand, borderRadius: 11, padding: 14, flexDirection: 'row', gap: spacing.sm, justifyContent: 'center', alignItems: 'center', marginTop: 18 },
-  primaryText: { color: colors.surface, fontWeight: fontWeights.bold, fontSize: 15 },
-  highlights: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radii.lg, borderWidth: 1, flexDirection: 'row', justifyContent: 'space-around', marginTop: spacing.xs, paddingVertical: 17 },
-  highlight: { alignItems: 'center', flex: 1 },
-  highlightTitle: { color: colors.brand, fontSize: 12, fontWeight: fontWeights.bold, marginTop: 7 },
-  highlightText: { color: colors.subtle, fontSize: 11, marginTop: 2 },
-  privacyLink: { alignSelf: 'center', paddingVertical: spacing.lg },
-  privacyLinkText: { color: colors.accent, fontSize: 14, fontWeight: fontWeights.semibold, textDecorationLine: 'underline' },
-  bottomBar: { height: 72, flexDirection: 'row', backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.sm, paddingBottom: spacing.sm },
-  bottomItem: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  bottomActive: { color: colors.brand, fontSize: 11, fontWeight: fontWeights.bold },
-  bottomText: { color: colors.subtle, fontSize: 11, fontWeight: fontWeights.semibold },
+  ecra: { flex: 1, backgroundColor: '#EEF1F5' },
+  pagina: { flex: 1 },
+  conteudo: { padding: 20, paddingTop: 28, paddingBottom: 120 },
+  conteudoDesktop: { maxWidth: 820, width: '100%', alignSelf: 'center', paddingTop: 40, paddingBottom: 150 },
+
+  cabecalho: { marginBottom: 22 },
+  logo: { height: 60, width: 194 },
+  subtitulo: { color: colors.muted, fontSize: 13.5, marginTop: 6 },
+
+  // ── Hero ────────────────────────────────────────────────────
+  hero: {
+    backgroundColor: colors.brand,
+    borderRadius: 20,
+    paddingHorizontal: 24,
+    paddingTop: 26,
+    overflow: 'hidden',
+    marginBottom: 24,
+  },
+  heroDesktop: { paddingHorizontal: 40, paddingTop: 36, paddingBottom: 36 },
+  heroColunas: { flexDirection: 'row', alignItems: 'center', gap: 32 },
+  heroTexto: { flex: 1.15 },
+  grelha: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  grelhaItem: {
+    width: '47%',
+    gap: 8,
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+  },
+  grelhaNome: { color: '#DBE6F6', fontSize: 13, fontWeight: '600' },
+  luz: {
+    position: 'absolute',
+    width: 420,
+    height: 420,
+    borderRadius: 9999,
+    backgroundColor: '#1F4E9C',
+    right: -170,
+    top: -150,
+    opacity: 0.35,
+    ...(Platform.OS === 'web' ? ({ filter: 'blur(90px)' } as any) : { opacity: 0.12 }),
+  },
+  heroEtapa: { color: '#A9C3EC', fontSize: 11.5, fontWeight: '700', letterSpacing: 1.2, textTransform: 'uppercase' },
+  heroTitulo: { color: '#FFFFFF', fontSize: 30, lineHeight: 37, marginTop: 10, fontFamily: FONTE_TITULO },
+  heroTituloDesktop: { fontSize: 36, lineHeight: 44 },
+  heroTituloDestaque: { color: '#8FA3C4' },
+  heroDescricao: { color: '#DBE6F6', fontSize: 15, lineHeight: 23, marginTop: 12, maxWidth: 420 },
+  botao: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    minHeight: 56,
+    paddingHorizontal: 18,
+    marginTop: 22,
+    ...transicao,
+  },
+  botaoDesktop: { alignSelf: 'flex-start', paddingHorizontal: 26 },
+  botaoHover: {
+    ...(Platform.OS === 'web'
+      ? ({ transform: [{ translateY: -1 }], boxShadow: '0 10px 24px -12px rgba(0, 0, 0, 0.45)' } as any)
+      : {}),
+  },
+  botaoPressed: { opacity: 0.92 },
+  botaoTexto: { color: colors.brand, fontSize: 16, fontWeight: '700', flex: 1 },
+
+  servicos: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    marginTop: 24,
+    marginHorizontal: -24,
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.10)',
+  },
+  servico: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 18, paddingVertical: 4 },
+  servicoNome: { color: '#DBE6F6', fontSize: 12.5, fontWeight: '600' },
+
+  // ── Vantagens ───────────────────────────────────────────────
+  vantagens: { flexDirection: 'row', gap: 10 },
+  vantagem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+  },
+  vantagemIcone: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.successSoft,
+    marginBottom: 4,
+  },
+  vantagemTitulo: { color: '#0F172A', fontSize: 13.5, fontWeight: '700' },
+  vantagemTexto: { color: colors.muted, fontSize: 12, textAlign: 'center' },
+
+  privacidade: { alignSelf: 'center', marginTop: 24 },
+  rodape: { textAlign: 'center', color: '#64748B', fontSize: 12, marginTop: 18 },
+
 });

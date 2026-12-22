@@ -1,4 +1,5 @@
 import { obterTokenAdministrador } from './adminAuthService';
+import { obterUrlApi } from '../utils/api';
 
 export type AdminAuditLog = {
   id: string;
@@ -11,7 +12,7 @@ export type AdminAuditLog = {
 };
 
 export async function listarHistoricoAdministrador(skip: number, take: number): Promise<AdminAuditLog[]> {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (!apiUrl) throw new Error('Configure a URL do backend para consultar o histórico.');
 
   const token = await obterTokenAdministrador();

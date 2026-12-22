@@ -1,3 +1,4 @@
+import { obterUrlApi } from './api';
 // Novas tentativas automáticas para pedidos à API na versão web.
 //
 // Quando o backend na Render está a acordar (ou à espera da base de dados na Aiven),
@@ -15,11 +16,6 @@ const ESTADOS_TEMPORARIOS = new Set([502, 503, 504]);
 // Leituras (GET) sem resposta desistem ao fim deste tempo e voltam a tentar,
 // em vez de deixarem o ecrã à espera indefinidamente.
 const LIMITE_POR_TENTATIVA_GET_MS = 20_000;
-
-function obterUrlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
-}
 
 function urlDoPedido(input: RequestInfo | URL): string | null {
   if (typeof input === 'string') return input;

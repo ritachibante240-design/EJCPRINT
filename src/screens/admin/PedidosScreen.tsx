@@ -1,4 +1,6 @@
+import { formatarDinheiro } from '../../utils/formatters';
 import { showAppAlert } from "../../components/AppAlert";
+import AdminModalHeader from "../../components/AdminModalHeader";
 import TextInput from "../../components/AppTextInput";
 import React, { useCallback, useMemo, useState } from "react";
 import {
@@ -33,7 +35,7 @@ import { obterNomeEstado, obterProximaAcao } from "../../utils/estadoPedido";
 import { aguardaOriginal } from "../../utils/servicoPresencial";
 import { descreverEntrega, ehServicoDigital } from "../../utils/servicos";
 import { ehWord, numeroWhatsApp } from "../../utils/paginas";
-import { Ionicons } from "@expo/vector-icons";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { abrirArquivoPedido } from "../../services/arquivoRemotoService";
 import { obterTokenAdministrador } from "../../services/adminAuthService";
 import { colors, fontWeights, radii, spacing } from '../../theme';
@@ -56,6 +58,16 @@ const opcoesEstadoPedido = [
   "Cancelado",
 ];
 const opcoesPagamento = ["Todos", "Por pagar", "Parcial", "Pago"] as const;
+
+// Mesmos ícones da tabela de preços, para o serviço ser reconhecido de relance.
+function iconeDoServico(nome: string): React.ComponentProps<typeof MaterialCommunityIcons>["name"] {
+  if (nome === "Digitalização") return "scanner";
+  if (nome === "Digitação") return "file-document-edit-outline";
+  if (nome.startsWith("Fotocópia")) return "file-multiple-outline";
+  if (nome === "Colorida com imagens") return "image-outline";
+  if (nome.startsWith("Colorida")) return "palette-outline";
+  return "printer-outline";
+}
 
 function dataPedidoParaFiltro(valor: string) {
   const data = new Date(valor);
@@ -234,7 +246,7 @@ export default function PedidosScreen() {
       await atualizarListaAposAcao();
       showAppAlert(
         resultado.alreadyConsumed ? "Consumo já registado" : "Encadernação iniciada",
-        `${resultado.alreadyConsumed ? "Este pedido já tinha o consumo registado." : "Stock descontado"}: ${resultado.spiralName} e capas para ${pedido.numero_copias} exemplar(es). Custo interno: ${resultado.cost.toFixed(2)} MT. O preço do cliente não foi alterado.`,
+        `${resultado.alreadyConsumed ? "Este pedido já tinha o consumo registado." : "Stock descontado"}: ${resultado.spiralName} e capas para ${pedido.numero_copias} exemplar(es). Custo interno: ${formatarDinheiro(resultado.cost)}. O preço do cliente não foi alterado.`,
       );
     } catch (erro) {
       showAppAlert(
@@ -523,19 +535,19 @@ export default function PedidosScreen() {
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Valor do pedido</Text>
             <Text style={styles.summaryValue}>
-              {resumo.valorPedido.toFixed(2)} MT
+              {formatarDinheiro(resumo.valorPedido)}
             </Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Recebido</Text>
             <Text style={styles.receivedValue}>
-              {resumo.valorRecebido.toFixed(2)} MT
+              {formatarDinheiro(resumo.valorRecebido)}
             </Text>
           </View>
           <View style={styles.summaryRow}>
             <Text style={styles.summaryLabel}>Por receber</Text>
             <Text style={styles.pendingValue}>
-              {resumo.valorPendente.toFixed(2)} MT
+              {formatarDinheiro(resumo.valorPendente)}
             </Text>
           </View>
         </View>
@@ -548,13 +560,13 @@ export default function PedidosScreen() {
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Papel</Text>
                   <Text style={styles.costValue}>
-                    {resumo.custoPapel.toFixed(2)} MT
+                    {formatarDinheiro(resumo.custoPapel)}
                   </Text>
                 </View>
                 <View style={styles.summaryRow}>
                   <Text style={styles.summaryLabel}>Tinta estimada</Text>
                   <Text style={styles.costValue}>
-                    {resumo.custoTinta.toFixed(2)} MT
+                    {formatarDinheiro(resumo.custoTinta)}
                   </Text>
                 </View>
               </>
@@ -563,7 +575,7 @@ export default function PedidosScreen() {
               <View style={styles.summaryRow}>
                 <Text style={styles.summaryLabel}>Encadernação</Text>
                 <Text style={styles.costValue}>
-                  {resumo.custoEncadernacao.toFixed(2)} MT
+                  {formatarDinheiro(resumo.custoEncadernacao)}
                 </Text>
               </View>
             )}
@@ -571,7 +583,7 @@ export default function PedidosScreen() {
             <View style={styles.summaryRow}>
               <Text style={styles.totalLabel}>Custos conhecidos</Text>
               <Text style={styles.totalCost}>
-                {resumo.custosDiretos.toFixed(2)} MT
+                {formatarDinheiro(resumo.custosDiretos)}
               </Text>
             </View>
             <View style={styles.marginBox}>
@@ -579,7 +591,7 @@ export default function PedidosScreen() {
                 Margem antes de outros custos
               </Text>
               <Text style={styles.marginValue}>
-                {resumo.margemAntesOutrosCustos.toFixed(2)} MT
+                {formatarDinheiro(resumo.margemAntesOutrosCustos)}
               </Text>
             </View>
           </View>
@@ -596,7 +608,7 @@ export default function PedidosScreen() {
         <View style={styles.totalArea}>
           <Text style={styles.totalLabel}>Total do pedido</Text>
 
-          <Text style={styles.total}>{item.total.toFixed(2)} MT</Text>
+          <Text style={styles.total}>{formatarDinheiro(item.total)}</Text>
         </View>
 
         {!entregue && (
@@ -627,7 +639,7 @@ export default function PedidosScreen() {
       ehServicoDigital(item.servico) && item.forma_entrega === "WHATSAPP"
         ? "Enviamos o ficheiro nesta conversa."
         : "Já pode levantar na papelaria.",
-      falta > 0.001 ? `Falta pagar ${falta.toFixed(2)} MT.` : "O pedido está pago.",
+      falta > 0.001 ? `Falta pagar ${formatarDinheiro(falta)}.` : "O pedido está pago.",
       "Obrigado!",
     ];
     const url = `https://wa.me/${numero}?text=${encodeURIComponent(linhas.join("\n"))}`;
@@ -659,13 +671,13 @@ export default function PedidosScreen() {
             <Text style={styles.clientName}>{item.cliente}</Text>
             {aguardaOriginal(item) && (
               <View style={styles.aguardaOriginal}>
-                <Ionicons name="document-text-outline" size={14} color={colors.warning} />
+                <MaterialCommunityIcons name="file-document-outline" size={14} color={colors.warning} />
                 <Text style={styles.aguardaOriginalTexto}>Aguarda o original</Text>
               </View>
             )}
             {ehWord(item.documento_nome) && item.estado !== "Entregue" && item.estado !== "Cancelado" && (
               <View style={styles.aguardaOriginal}>
-                <Ionicons name="alert-circle-outline" size={14} color={colors.warning} />
+                <MaterialCommunityIcons name="alert-circle-outline" size={14} color={colors.warning} />
                 <Text style={styles.aguardaOriginalTexto}>Word: confirmar páginas e formatação</Text>
               </View>
             )}
@@ -698,8 +710,8 @@ export default function PedidosScreen() {
         </View>
         {descreverEntrega(item.formato_entrega, item.forma_entrega, item.contacto) && (
           <View style={styles.entrega}>
-            <Ionicons
-              name={item.forma_entrega === "WHATSAPP" ? "logo-whatsapp" : "storefront-outline"}
+            <MaterialCommunityIcons
+              name={item.forma_entrega === "WHATSAPP" ? "whatsapp" : "storefront-outline"}
               size={17}
               color={colors.brand}
             />
@@ -710,7 +722,7 @@ export default function PedidosScreen() {
         )}
         {item.sincronizacao_estado === "ERRO" && (
           <View style={styles.syncError}>
-            <Ionicons name="alert-circle-outline" size={18} color={colors.danger} />
+            <MaterialCommunityIcons name="alert-circle-outline" size={18} color={colors.danger} />
             <Text style={styles.syncErrorText}>
               Não enviado ao servidor: {item.sincronizacao_erro ?? "erro desconhecido"}
             </Text>
@@ -721,7 +733,7 @@ export default function PedidosScreen() {
         )}
         <View style={styles.serviceRow}>
           <View style={styles.serviceIcon}>
-            <Ionicons name="print-outline" size={22} color={colors.brand} />
+            <MaterialCommunityIcons name={iconeDoServico(item.servico)} size={22} color={colors.brand} />
           </View>
           <View style={{ flex: 1 }}>
             <Text style={styles.serviceName}>{item.servico}</Text>
@@ -740,16 +752,16 @@ export default function PedidosScreen() {
         <View style={styles.priceRow}>
           <View>
             <Text style={styles.priceLabel}>Total</Text>
-            <Text style={styles.price}>{item.total.toFixed(2)} MT</Text>
+            <Text style={styles.price}>{formatarDinheiro(item.total)}</Text>
           </View>
           {falta > 0 ? (
             <View>
               <Text style={styles.pendingSmall}>Falta receber</Text>
-              <Text style={styles.pendingMoney}>{falta.toFixed(2)} MT</Text>
+              <Text style={styles.pendingMoney}>{formatarDinheiro(falta)}</Text>
             </View>
           ) : (
             <View style={styles.paidBadge}>
-              <Ionicons name="checkmark-circle" size={17} color={colors.success} />
+              <MaterialCommunityIcons name="check-circle" size={17} color={colors.success} />
               <Text style={styles.paidText}>Pago</Text>
             </View>
           )}
@@ -760,7 +772,7 @@ export default function PedidosScreen() {
             style={styles.whatsappButton}
             onPress={() => void avisarPorWhatsApp(item)}
           >
-            <Ionicons name="logo-whatsapp" size={19} color="#FFF" />
+            <MaterialCommunityIcons name="whatsapp" size={19} color="#FFF" />
             <Text style={styles.whatsappText}>Avisar por WhatsApp</Text>
           </Pressable>
         )}
@@ -771,7 +783,7 @@ export default function PedidosScreen() {
           <Text style={styles.detailsButtonText}>
             {aberto ? "Ocultar detalhes" : "Ver detalhes"}
           </Text>
-          <Ionicons
+          <MaterialCommunityIcons
             name={aberto ? "chevron-up" : "chevron-down"}
             size={19}
             color={colors.brand}
@@ -806,7 +818,7 @@ export default function PedidosScreen() {
                 style={styles.downloadButton}
                 onPress={() => baixarDocumento(item)}
               >
-                <Ionicons name="download-outline" size={19} color={colors.brand} />
+                <MaterialCommunityIcons name="download-outline" size={19} color={colors.brand} />
                 <Text style={styles.downloadButtonText}>Baixar documento</Text>
               </Pressable>
             )}
@@ -833,31 +845,31 @@ export default function PedidosScreen() {
             <View style={styles.separator} />
             <View style={styles.detailLine}>
               <Text style={styles.detailLabel}>Recebido confirmado</Text>
-              <Text style={styles.receivedText}>{pago.toFixed(2)} MT</Text>
+              <Text style={styles.receivedText}>{formatarDinheiro(pago)}</Text>
             </View>
             <View style={styles.detailLine}>
               <Text style={styles.detailLabel}>Por receber</Text>
-              <Text style={styles.pendingText}>{falta.toFixed(2)} MT</Text>
+              <Text style={styles.pendingText}>{formatarDinheiro(falta)}</Text>
             </View>
             {sinalBloqueado && (
               <View style={styles.paymentWarning}>
-                <Ionicons
-                  name="lock-closed-outline"
+                <MaterialCommunityIcons
+                  name="lock-outline"
                   size={18}
                   color={colors.warning}
                 />
                 <Text style={styles.paymentWarningText}>
                   Aguardando confirmação de 50% do pagamento (
-                  {(item.total * 0.5 - pago).toFixed(2)} MT em falta).
+                  {formatarDinheiro((item.total * 0.5 - pago))} em falta).
                 </Text>
               </View>
             )}
             {saldoBloqueado && (
               <View style={styles.paymentWarning}>
-                <Ionicons name="wallet-outline" size={18} color={colors.warning} />
+                <MaterialCommunityIcons name="wallet-outline" size={18} color={colors.warning} />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.paymentWarningText}>
-                    Falta pagar {falta.toFixed(2)} MT
+                    Falta pagar {formatarDinheiro(falta)}
                   </Text>
                   <Text style={styles.paymentWarningSubtext}>
                     Receba o saldo antes da entrega.
@@ -872,13 +884,13 @@ export default function PedidosScreen() {
                 <View style={styles.detailLine}>
                   <Text style={styles.detailLabel}>Papel</Text>
                   <Text style={styles.detailValue}>
-                    {(item.custo_papel ?? 0).toFixed(2)} MT
+                    {formatarDinheiro((item.custo_papel ?? 0))}
                   </Text>
                 </View>
                 <View style={styles.detailLine}>
                   <Text style={styles.detailLabel}>Tinta estimada</Text>
                   <Text style={styles.detailValue}>
-                    {(item.custo_tinta ?? 0).toFixed(2)} MT
+                    {formatarDinheiro((item.custo_tinta ?? 0))}
                   </Text>
                 </View>
               </>
@@ -887,7 +899,7 @@ export default function PedidosScreen() {
               <View style={styles.detailLine}>
                 <Text style={styles.detailLabel}>Custo interno da encadernação</Text>
                 <Text style={styles.detailValue}>
-                  {(item.custo_encadernacao ?? 0).toFixed(2)} MT
+                  {formatarDinheiro((item.custo_encadernacao ?? 0))}
                 </Text>
               </View>
             )}
@@ -902,7 +914,7 @@ export default function PedidosScreen() {
                 >
                   {pedidoProcessando === item.id && acaoProcessando === "encadernacao"
                     ? <ActivityIndicator color={colors.surface} />
-                    : <><Ionicons name="book-outline" size={20} color={colors.surface} /><Text style={styles.advanceText}>Iniciar encadernação</Text></>}
+                    : <><MaterialCommunityIcons name="book-open-page-variant-outline" size={20} color={colors.surface} /><Text style={styles.advanceText}>Iniciar encadernação</Text></>}
                 </Pressable>
               )}
             {item.estado !== "Entregue" && item.estado !== "Cancelado" && (
@@ -918,7 +930,7 @@ export default function PedidosScreen() {
                 ]}
                 onPress={() => proximoEstado(item)}
               >
-                {pedidoProcessando === item.id && acaoProcessando === "estado" ? <ActivityIndicator color={colors.surface} /> : <><Ionicons name={sinalBloqueado || saldoBloqueado ? "lock-closed-outline" : "arrow-forward-circle-outline"} size={20} color={colors.surface} /><Text style={styles.advanceText}>{sinalBloqueado ? "Aguardando sinal de 50%" : saldoBloqueado ? "Aguardando pagamento" : obterProximaAcao(item.estado, item.servico)}</Text></>}
+                {pedidoProcessando === item.id && acaoProcessando === "estado" ? <ActivityIndicator color={colors.surface} /> : <><MaterialCommunityIcons name={sinalBloqueado || saldoBloqueado ? "lock-outline" : "arrow-right-circle-outline"} size={20} color={colors.surface} /><Text style={styles.advanceText}>{sinalBloqueado ? "Aguardando sinal de 50%" : saldoBloqueado ? "Aguardando pagamento" : obterProximaAcao(item.estado, item.servico)}</Text></>}
               </Pressable>
             )}
             {item.cliente !== 'Cliente removido' && (
@@ -930,7 +942,7 @@ export default function PedidosScreen() {
               >
                 {pedidoProcessando === item.id && acaoProcessando === "anonimizar"
                   ? <ActivityIndicator color={colors.danger} />
-                  : <Ionicons name="person-remove-outline" size={19} color={colors.danger} />}
+                  : <MaterialCommunityIcons name="account-remove-outline" size={19} color={colors.danger} />}
                 <Text style={styles.privacyActionText}>Anonimizar dados do cliente</Text>
               </Pressable>
             )}
@@ -955,12 +967,16 @@ export default function PedidosScreen() {
       <Modal
         visible={pedidoSelecionadoEncadernacao !== null}
         transparent
-        animationType="slide"
+        animationType={isDesktop ? "fade" : "slide"}
         onRequestClose={() => setPedidoSelecionadoEncadernacao(null)}
       >
-        <View style={styles.spiralModalOverlay}>
-          <View style={styles.spiralModal}>
-            <Text style={styles.spiralModalTitle}>Escolha uma espiral compatível</Text>
+        <View style={[styles.spiralModalOverlay, isDesktop && styles.spiralModalOverlayDesktop]}>
+          <View style={[styles.spiralModal, isDesktop && styles.spiralModalDesktop]}>
+            <AdminModalHeader
+              title="Escolha uma espiral compatível"
+              subtitle="Selecione uma opção que corresponda ao pedido e ao stock disponível."
+              onClose={() => setPedidoSelecionadoEncadernacao(null)}
+            />
             <Text style={styles.spiralModalDescription}>
               Só aparecem espirais com capacidade confirmada para {pedidoSelecionadoEncadernacao?.numero_copias ? Math.ceil(pedidoSelecionadoEncadernacao.folhas_necessarias / pedidoSelecionadoEncadernacao.numero_copias) : 0} folhas físicas por exemplar e stock para {pedidoSelecionadoEncadernacao?.numero_copias ?? 0} exemplar(es). Confirme também a embalagem física antes de escolher.
             </Text>
@@ -1001,24 +1017,28 @@ export default function PedidosScreen() {
         ListHeaderComponent={
         <View>
           <View style={styles.pageHeader}>
+            <Text style={styles.etapa}>Gestão de pedidos</Text>
             <Text style={styles.title}>Pedidos</Text>
             <Text style={styles.subtitle}>
-              {pedidosFiltrados.length} de {pedidos.length} pedido(s)
+              {pedidosFiltrados.length === pedidos.length
+                ? `${pedidos.length} ${pedidos.length === 1 ? "pedido" : "pedidos"}`
+                : `${pedidosFiltrados.length} de ${pedidos.length} pedidos`}
             </Text>
           </View>
           <View style={styles.filters}>
             <View style={styles.searchBox}>
-              <Ionicons name="search-outline" size={19} color={colors.subtle} />
+              <MaterialCommunityIcons name="magnify" size={19} color={colors.text} />
               <TextInput
                 value={busca}
                 onChangeText={setBusca}
                 placeholder="Pesquisar cliente, contacto ou pedido"
+                placeholderTextColor={colors.text}
                 style={styles.searchInput}
                 accessibilityLabel="Pesquisar pedidos"
               />
               {busca.length > 0 && (
                 <Pressable onPress={() => setBusca("")} accessibilityLabel="Limpar pesquisa">
-                  <Ionicons name="close-circle" size={19} color={colors.subtle} />
+                  <MaterialCommunityIcons name="close-circle" size={19} color={colors.text} />
                 </Pressable>
               )}
             </View>
@@ -1026,6 +1046,8 @@ export default function PedidosScreen() {
             <View style={styles.filterOptions}>
               {opcoesEstadoPedido.map((estado) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: filtroEstado === estado }}
                   key={estado}
                   style={[styles.filterChip, filtroEstado === estado && styles.filterChipSelected]}
                   onPress={() => setFiltroEstado(estado)}
@@ -1040,6 +1062,8 @@ export default function PedidosScreen() {
             <View style={styles.filterOptions}>
               {opcoesPagamento.map((estado) => (
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: filtroPagamento === estado }}
                   key={estado}
                   style={[styles.filterChip, filtroPagamento === estado && styles.filterChipSelected]}
                   onPress={() => setFiltroPagamento(estado)}
@@ -1057,6 +1081,7 @@ export default function PedidosScreen() {
                   value={dataInicio}
                   onChangeText={setDataInicio}
                   placeholder="AAAA-MM-DD"
+                  placeholderTextColor={colors.text}
                   style={styles.dateInput}
                   accessibilityLabel="Filtrar desde a data"
                 />
@@ -1067,6 +1092,7 @@ export default function PedidosScreen() {
                   value={dataFim}
                   onChangeText={setDataFim}
                   placeholder="AAAA-MM-DD"
+                  placeholderTextColor={colors.text}
                   style={styles.dateInput}
                   accessibilityLabel="Filtrar até à data"
                 />
@@ -1092,6 +1118,7 @@ export default function PedidosScreen() {
           </Text>
           {pedidos.length > 0 && (
             <Pressable
+              accessibilityRole="button"
               style={styles.clearFilters}
               onPress={() => {
                 setBusca("");
@@ -1114,65 +1141,80 @@ export default function PedidosScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: colors.background,
+    backgroundColor: "#EEF1F5",
   },
 
   content: {
-    padding: spacing.xl,
-    paddingBottom: 40,
+    padding: 20,
+    paddingTop: 24,
+    paddingBottom: 48,
   },
 
   pageHeader: {
-    marginBottom: spacing.xl,
-  },
-  filters: {
-    padding: spacing.md,
     marginBottom: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radii.lg,
+  },
+  etapa: { color: "#1A4AA0", fontSize: 11.5, fontWeight: "700", letterSpacing: 1.2, textTransform: "uppercase" },
+  filters: {
+    padding: spacing.lg,
+    marginBottom: spacing.lg,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#E2E8F0",
   },
   searchBox: {
-    minHeight: 46,
+    minHeight: 50,
     paddingHorizontal: spacing.md,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radii.md,
+    borderColor: "#E2E8F0",
+    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
   },
-  searchInput: { flex: 1, color: colors.text, minHeight: 44 },
-  filterLabel: { color: colors.muted, fontSize: 12, fontWeight: fontWeights.semibold, marginTop: spacing.md, marginBottom: spacing.xs },
+  searchInput: {
+    flex: 1,
+    minWidth: 0,
+    color: "#0F172A",
+    fontSize: 14.5,
+    minHeight: 48,
+    ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : {}),
+  },
+  filterLabel: { color: "#334155", fontSize: 12.5, fontWeight: "700", marginTop: spacing.lg, marginBottom: spacing.sm },
   filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
-  filterChip: { paddingHorizontal: 10, paddingVertical: 7, borderRadius: radii.pill, backgroundColor: colors.background, borderWidth: 1, borderColor: colors.border },
-  filterChipSelected: { backgroundColor: colors.brandSoft, borderColor: colors.brand },
-  filterChipText: { color: colors.muted, fontSize: 11, fontWeight: fontWeights.medium },
-  filterChipTextSelected: { color: colors.brand, fontWeight: fontWeights.bold },
+  filterChip: { minHeight: 40, justifyContent: "center", paddingHorizontal: 13, borderRadius: radii.pill, backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: "#E2E8F0" },
+  filterChipSelected: { backgroundColor: colors.brand, borderColor: colors.brand },
+  filterChipText: { color: "#475569", fontSize: 12.5, fontWeight: "600" },
+  filterChipTextSelected: { color: "#FFFFFF", fontWeight: "700" },
   dateFilters: { flexDirection: "row", gap: spacing.md },
   dateField: { flex: 1 },
-  dateInput: { minHeight: 42, borderWidth: 1, borderColor: colors.border, borderRadius: radii.md, paddingHorizontal: spacing.sm, color: colors.text },
-  dateHint: { color: colors.subtle, fontSize: 11, marginTop: spacing.xs },
+  dateInput: { minHeight: 46, borderWidth: 1, borderColor: "#E2E8F0", borderRadius: 12, paddingHorizontal: spacing.md, color: "#0F172A", ...(Platform.OS === "web" ? ({ outlineStyle: "none" } as any) : {}) },
+  dateHint: { color: colors.muted, fontSize: 12, marginTop: spacing.sm },
   dateHintError: { color: colors.danger },
   clearFilters: { marginTop: spacing.md, padding: spacing.sm, alignItems: "center" },
   clearFiltersText: { color: colors.brand, fontWeight: fontWeights.semibold },
 
   title: {
     fontSize: 28,
-    fontWeight: fontWeights.bold,
-    color: colors.brand,
+    lineHeight: 35,
+    color: "#0B1A33",
+    marginTop: 6,
+    fontFamily: "FrauncesSemiBold",
   },
 
   subtitle: {
-    color: colors.subtle,
-    marginTop: spacing.xs,
+    color: "#475467",
+    fontSize: 15,
+    marginTop: 4,
   },
 
   card: {
     backgroundColor: colors.surface,
-    padding: 18,
+    padding: spacing.lg,
     borderRadius: radii.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
     marginBottom: 15,
   },
 
@@ -1218,7 +1260,7 @@ const styles = StyleSheet.create({
   },
 
   contacto: {
-    color: colors.subtle,
+    color: colors.text,
     marginTop: 3,
   },
 
@@ -1235,7 +1277,7 @@ const styles = StyleSheet.create({
   },
 
   label: {
-    color: colors.subtle,
+    color: colors.text,
   },
 
   value: {
@@ -1285,7 +1327,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
 
-  summaryLabel: { color: colors.muted },
+  summaryLabel: { color: colors.text },
   summaryValue: { color: colors.brand, fontWeight: fontWeights.semibold },
   receivedValue: { color: colors.success, fontWeight: fontWeights.bold },
   pendingValue: { color: colors.warning, fontWeight: fontWeights.bold },
@@ -1300,18 +1342,24 @@ const styles = StyleSheet.create({
   },
 
   orderCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radii.xl,
-    padding: 17,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 18,
     marginBottom: 14,
   },
+  // Em ecrãs estreitos a etiqueta de estado passa para a linha de baixo, em vez de
+  // chocar com o número do pedido.
   orderHeader: {
     flexDirection: "row",
+    flexWrap: "wrap",
     justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
+    gap: 8,
   },
-  orderNumber: { color: colors.brand, fontSize: 18, fontWeight: fontWeights.bold },
-  clientName: { color: colors.muted, marginTop: 3 },
+  orderNumber: { color: "#0F172A", fontSize: 16, fontWeight: "800" },
+  clientName: { color: colors.muted, fontSize: 13.5, marginTop: 3 },
   coresTexto: { color: colors.brand, fontSize: 13, marginTop: 3, fontWeight: fontWeights.bold },
   whatsappButton: {
     flexDirection: "row",
@@ -1360,10 +1408,9 @@ const styles = StyleSheet.create({
   syncErrorAction: { color: colors.danger, fontWeight: fontWeights.bold, fontSize: 13 },
   statusBadge: {
     backgroundColor: colors.border,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: radii.xxl,
-    maxWidth: "48%",
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+    borderRadius: radii.pill,
   },
   statusReceived: { backgroundColor: colors.infoSoft },
   statusPreparing: { backgroundColor: colors.accentSoft },
@@ -1381,22 +1428,22 @@ const styles = StyleSheet.create({
   serviceIcon: {
     width: 43,
     height: 43,
-    borderRadius: radii.md,
-    backgroundColor: colors.brandSoft,
+    borderRadius: 12,
+    backgroundColor: "#EAF0F8",
     justifyContent: "center",
     alignItems: "center",
     marginRight: 11,
   },
-  serviceName: { color: colors.brand, fontWeight: fontWeights.bold, fontSize: 15 },
-  serviceDetails: { color: colors.subtle, marginTop: 3, fontSize: 13 },
+  serviceName: { color: "#0F172A", fontWeight: "700", fontSize: 15 },
+  serviceDetails: { color: colors.muted, marginTop: 3, fontSize: 13, lineHeight: 18 },
   priceRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-end",
     marginTop: 18,
   },
-  priceLabel: { color: colors.subtle, fontSize: 12 },
-  price: { color: colors.brand, fontSize: 22, fontWeight: fontWeights.bold, marginTop: 2 },
+  priceLabel: { color: colors.muted, fontSize: 12 },
+  price: { color: colors.brand, fontSize: 21, fontWeight: "800", marginTop: 2, fontVariant: ["tabular-nums"] },
   paidBadge: {
     flexDirection: "row",
     alignItems: "center",
@@ -1407,7 +1454,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.xxl,
   },
   paidText: { color: colors.success, fontWeight: fontWeights.bold, fontSize: 12 },
-  pendingSmall: { color: colors.subtle, fontSize: 11, textAlign: "right" },
+  pendingSmall: { color: colors.text, fontSize: 12, textAlign: "right" },
   pendingMoney: { color: colors.warning, fontWeight: fontWeights.bold, marginTop: 2 },
   detailsButton: {
     minHeight: 45,
@@ -1440,7 +1487,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.brandSoft,
   },
   instructionsText: { color: "#334E68", lineHeight: 20, marginTop: 5 },
-  detailLabel: { color: colors.subtle, flex: 1 },
+  detailLabel: { color: colors.text, flex: 1 },
   detailValue: {
     color: colors.text,
     fontWeight: fontWeights.semibold,
@@ -1487,25 +1534,28 @@ const styles = StyleSheet.create({
   },
   spiralModalOverlay: {
     flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(16, 42, 67, 0.35)",
+  },
+  spiralModalOverlayDesktop: {
     justifyContent: "center",
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
-    padding: spacing.lg,
+    padding: spacing.xxl,
   },
   spiralModal: {
-    maxHeight: "80%",
-    borderRadius: radii.lg,
+    width: "100%",
+    maxWidth: 640,
+    maxHeight: "88%",
+    alignSelf: "center",
     padding: spacing.lg,
+    paddingBottom: spacing.xxl,
     backgroundColor: colors.surface,
+    borderTopLeftRadius: radii.xl,
+    borderTopRightRadius: radii.xl,
   },
-  spiralModalTitle: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: fontWeights.bold,
-  },
+  spiralModalDesktop: { borderRadius: radii.xl, padding: spacing.xxl, maxHeight: "84%" },
   spiralModalDescription: {
-    color: colors.subtle,
-    lineHeight: 19,
-    marginTop: spacing.sm,
+    color: colors.text,
+    lineHeight: 20,
     marginBottom: spacing.md,
   },
   spiralOptionsList: {
@@ -1523,7 +1573,7 @@ const styles = StyleSheet.create({
     fontWeight: fontWeights.bold,
   },
   spiralOptionDescription: {
-    color: colors.subtle,
+    color: colors.text,
     fontSize: 12,
     marginTop: spacing.xs,
   },
@@ -1578,7 +1628,7 @@ const styles = StyleSheet.create({
   },
 
   costText: {
-    color: colors.muted,
+    color: colors.text,
     marginTop: 2,
   },
 
@@ -1596,7 +1646,7 @@ const styles = StyleSheet.create({
   },
 
   totalLabel: {
-    color: colors.subtle,
+    color: colors.text,
     fontSize: 12,
   },
 
@@ -1609,8 +1659,9 @@ const styles = StyleSheet.create({
 
   button: {
     backgroundColor: colors.brand,
-    padding: 15,
-    borderRadius: radii.md,
+    minHeight: 50,
+    justifyContent: "center",
+    borderRadius: 12,
     alignItems: "center",
     marginTop: 15,
   },
@@ -1623,7 +1674,7 @@ const styles = StyleSheet.create({
   finished: {
     backgroundColor: colors.successSoft,
     padding: 14,
-    borderRadius: radii.md,
+    borderRadius: 12,
     alignItems: "center",
     marginTop: 15,
   },
@@ -1637,17 +1688,22 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: colors.background,
+    backgroundColor: "#EEF1F5",
   },
 
   loading: {
-    color: colors.subtle,
+    color: colors.text,
     marginTop: 10,
   },
 
   empty: {
     alignItems: "center",
-    marginTop: 80,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 16,
+    paddingVertical: 36,
+    paddingHorizontal: 24,
   },
 
   emptyIcon: {
@@ -1655,9 +1711,10 @@ const styles = StyleSheet.create({
   },
 
   emptyTitle: {
-    fontSize: 20,
-    fontWeight: fontWeights.bold,
-    color: colors.brand,
+    fontSize: 19,
+    color: "#0B1A33",
     marginTop: 10,
+    textAlign: "center",
+    fontFamily: "FrauncesSemiBold",
   },
 });

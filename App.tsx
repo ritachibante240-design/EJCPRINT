@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useFonts } from 'expo-font';
 import {
   ActivityIndicator,
   Platform,
@@ -8,11 +9,9 @@ import {
   View,
 } from 'react-native';
 import AppNavigator from './src/navigation/AppNavigator';
-import { iniciarBancoDados } from './src/database/database';
 import { AppAlertProvider } from './src/components/AppAlert';
 import WebContainer from './src/components/WebContainer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { sincronizarTudoPendentes } from './src/services/sincronizacaoSeguraService';
 import {
   assumirBaseLocal,
   reservarBaseLocal,
@@ -20,11 +19,15 @@ import {
 } from './src/database/webTabLock';
 
 export default function App() {
-  const [bancoPronto, setBancoPronto] = useState(false);
-  const [erroBanco, setErroBanco] = useState<string | null>(null);
+  const [appPronta, setAppPronta] = useState(false);
+  const [erroArranque, setErroArranque] = useState<string | null>(null);
   const [tentativa, setTentativa] = useState(0);
   const [abertaNoutraJanela, setAbertaNoutraJanela] = useState(false);
   const [aAssumir, setAAssumir] = useState(false);
+  // Letra dos títulos (Fraunces, licença SIL OFL). Se falhar a carregar, a app segue com a letra do sistema.
+  const [fontesProntas, erroFontes] = useFonts({
+    FrauncesSemiBold: require('./assets/fonts/Fraunces_600SemiBold.ttf'),
+  });
 
   useEffect(() => {
     let cancelado = false;
@@ -38,24 +41,22 @@ export default function App() {
           return false;
         }
       }
-      await iniciarBancoDados();
       return true;
     })()
-      .then((iniciado) => {
-        if (!iniciado) return;
-        void sincronizarTudoPendentes(3, 1200).catch(() => undefined);
+      .then((iniciada) => {
+        if (!iniciada) return;
         if (!cancelado) {
-          setBancoPronto(true);
-          setErroBanco(null);
+          setAppPronta(true);
+          setErroArranque(null);
         }
       })
       .catch((erro: unknown) => {
-        console.error('Erro ao iniciar banco:', erro);
+        console.error('Erro ao preparar a aplicação:', erro);
         if (!cancelado) {
-          setErroBanco(
+          setErroArranque(
             erro instanceof Error
               ? erro.message
-              : 'Não foi possível iniciar o banco de dados.'
+              : 'Não foi possível preparar a aplicação.'
           );
         }
       });
@@ -67,13 +68,13 @@ export default function App() {
 
   async function usarNestaJanela() {
     setAAssumir(true);
-    setErroBanco(null);
+    setErroArranque(null);
     try {
       await assumirBaseLocal();
       setAbertaNoutraJanela(false);
-      setTentativa((valorAtual) => valorAtual + 1);
+      setAppPronta(true);
     } catch (erro) {
-      setErroBanco(erro instanceof Error ? erro.message : 'Não foi possível usar esta janela.');
+      setErroArranque(erro instanceof Error ? erro.message : 'Não foi possível usar esta janela.');
     } finally {
       setAAssumir(false);
     }
@@ -81,15 +82,15 @@ export default function App() {
 
   function tentarNovamente() {
     if (Platform.OS === 'web') {
-      // Depois de uma falha, o motor SQLite do navegador fica inutilizável nesta página.
+      // Reinicia para voltar a tentar reservar a base local.
       window.location.reload();
       return;
     }
-    setErroBanco(null);
+    setErroArranque(null);
     setTentativa((valorAtual) => valorAtual + 1);
   }
 
-  if (abertaNoutraJanela && !bancoPronto) {
+  if (abertaNoutraJanela && !appPronta) {
     return (
       <SafeAreaProvider>
       <WebContainer>
@@ -101,7 +102,7 @@ export default function App() {
             Para proteger os seus dados, a aplicação só pode estar ativa numa janela de cada vez.
             Pode continuar na outra janela ou usar esta.
           </Text>
-          {erroBanco && <Text style={styles.errorMessage}>{erroBanco}</Text>}
+          {erroArranque && <Text style={styles.errorMessage}>{erroArranque}</Text>}
           <Pressable
             style={[styles.retryButton, aAssumir && styles.retryButtonDisabled]}
             onPress={() => void usarNestaJanela()}
@@ -117,18 +118,18 @@ export default function App() {
     );
   }
 
-  if (!bancoPronto) {
+  if (!appPronta || (!fontesProntas && !erroFontes)) {
     return (
       <SafeAreaProvider>
       <WebContainer>
         <View style={styles.container}>
-          {erroBanco ? (
+          {erroArranque ? (
             <>
               <Text style={styles.errorTitle}>
-                Falha ao iniciar a base de dados
+                Falha ao preparar a aplicação
               </Text>
               <Text style={styles.errorMessage}>
-                {erroBanco}
+                {erroArranque}
               </Text>
               <Pressable
                 style={styles.retryButton}
@@ -141,7 +142,7 @@ export default function App() {
             <>
               <ActivityIndicator size="large" />
               <Text style={styles.loadingText}>
-                A preparar a base de dados...
+                A preparar a aplicação...
               </Text>
             </>
           )}

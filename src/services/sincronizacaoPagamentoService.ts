@@ -7,6 +7,7 @@ import { sincronizarPedidoLocal, sincronizarPedidosPendentes, sincronizarPedidos
 import type { Pedido } from './pedidoService';
 import { obterTokenAdministrador } from './adminAuthService';
 import type { MetodoPagamento, Pagamento, TipoPagamento } from './pagamentoService';
+import { obterUrlApi as urlApi } from '../utils/api';
 
 type EstadoRemoto = 'PENDING' | 'CONFIRMED' | 'REJECTED';
 type PagamentoRemoto = { id: string; status: EstadoRemoto; confirmedAt?: string | null; rejectionReason?: string | null };
@@ -42,11 +43,6 @@ const ESTADOS_HTTP_PERMANENTES = new Set([400, 404, 410, 413, 415, 422]);
 function erroPermanente(erro: unknown) {
   return erro instanceof ErroPagamentoPermanente
     || (erro instanceof ApiResponseError && ESTADOS_HTTP_PERMANENTES.has(erro.status));
-}
-
-function urlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
 }
 
 function mensagemErro(erro: unknown) {
@@ -110,7 +106,7 @@ async function aplicarEstadoRemoto(pagamentoId: number, remoto: PagamentoRemoto)
         pagamentoId
       );
       await transacao.runAsync(
-        'UPDATE pedidos SET valor_pago = valor_pago + ? WHERE id = ?',
+        'UPDATE pedidos SET valor_pago = ROUND(valor_pago + ?, 2) WHERE id = ?',
         local.valor,
         local.pedido_id
       );

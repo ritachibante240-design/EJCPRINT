@@ -33,7 +33,11 @@ http
     const caminhoPedido = decodeURIComponent((pedido.url ?? '/').split('?')[0]);
     let ficheiro = path.join(PASTA, caminhoPedido);
     if (!existsSync(ficheiro) || statSync(ficheiro).isDirectory()) ficheiro = path.join(PASTA, 'index.html');
-    resposta.writeHead(200, { 'Content-Type': tipos[path.extname(ficheiro)] ?? 'application/octet-stream' });
+    resposta.writeHead(200, {
+      'Content-Type': tipos[path.extname(ficheiro)] ?? 'application/octet-stream',
+      'Cross-Origin-Embedder-Policy': 'credentialless',
+      'Cross-Origin-Opener-Policy': 'same-origin',
+    });
     createReadStream(ficheiro).pipe(resposta);
   })
   .listen(PORTA, () => console.log(`Versão web de teste em http://localhost:${PORTA}`));

@@ -2,6 +2,11 @@ import { Platform } from 'react-native';
 import { db, executarTransacaoLocal } from '../database/database';
 import { sincronizarPagamentoLocal } from './sincronizacaoPagamentoService';
 import { obterTokenAdministrador } from './adminAuthService';
+import { formatarDinheiro } from '../utils/formatters';
+import { calcularFaltaCentavos, paraCentavos, type TipoPagamento } from '../utils/dinheiro';
+import { obterUrlApi } from '../utils/api';
+
+export { determinarTipoPagamento, type TipoPagamento } from '../utils/dinheiro';
 
 // cspell:ignore Metodo
 export type MetodoPagamento =
@@ -11,7 +16,6 @@ export type MetodoPagamento =
   | 'Transferência'
   | 'Outro';
 
-export type TipoPagamento = 'SINAL' | 'SALDO' | 'TOTAL';
 export type StatusPagamento = 'PENDENTE' | 'CONFIRMADO' | 'REJEITADO';
 
 export type Pagamento = {
@@ -35,12 +39,6 @@ export type Pagamento = {
 
 export type PagamentoPendente = Pagamento & { numero_pedido: string; cliente: string; contacto: string; total_pedido: number; valor_pago: number };
 
-export function determinarTipoPagamento(totalPedido: number, valorPago: number, novoPagamento: number): TipoPagamento {
-  const novoTotalPago = valorPago + novoPagamento;
-  if (valorPago === 0 && novoTotalPago >= totalPedido) return 'TOTAL';
-  if (valorPago === 0) return 'SINAL';
-  return 'SALDO';
-}
 
 export async function registrarPagamento(
   pedidoId: number,
@@ -89,26 +87,19 @@ export async function registrarPagamento(
       );
     }
 
-    const pagoAtual =
-      pedido.valor_pago ?? 0;
+    // Contas em centavos: com decimais (ex.: 150,70 - 100,50) o JavaScript dá
+    // 50,199999… e recusava o valor exato que faltava pagar.
+    const faltaCentavos = calcularFaltaCentavos(pedido.total, pedido.valor_pago ?? 0);
 
-    const falta =
-      Math.max(
-        pedido.total - pagoAtual,
-        0
-      );
-
-    if (falta <= 0) {
+    if (faltaCentavos <= 0) {
       throw new Error(
         'Este pedido já está totalmente pago.'
       );
     }
 
-    if (valor > falta) {
+    if (paraCentavos(valor) > faltaCentavos) {
       throw new Error(
-        `O valor máximo a receber é ${falta.toFixed(
-          2
-        )} MT.`
+        `O valor máximo a receber é ${formatarDinheiro(faltaCentavos / 100)}.`
       );
     }
 
@@ -141,7 +132,7 @@ export async function registrarPagamento(
     await transacao.runAsync(
       `
         UPDATE pedidos
-        SET valor_pago = valor_pago + ?
+        SET valor_pago = ROUND(valor_pago + ?, 2)
         WHERE id = ?
       `,
       valor,
@@ -180,29 +171,38 @@ export async function enviarPagamento(
   const pedido = await db.getFirstAsync<{ total: number; valor_pago: number; estado: string }>('SELECT total, valor_pago, estado FROM pedidos WHERE id = ?', pedidoId);
   if (!pedido) throw new Error('Pedido não encontrado.');
   if (pedido.estado === 'Cancelado') throw new Error('Este pedido foi cancelado.');
-  const falta = Math.max(pedido.total - pedido.valor_pago, 0);
-  if (falta <= 0) throw new Error('Este pedido já está totalmente pago.');
-  if (valor > falta) throw new Error(`Faltam apenas ${falta.toFixed(2)} MT.`);
+  const faltaCentavos = calcularFaltaCentavos(pedido.total, pedido.valor_pago ?? 0);
+  if (faltaCentavos <= 0) throw new Error('Este pedido já está totalmente pago.');
+  if (paraCentavos(valor) > faltaCentavos) throw new Error(`Faltam apenas ${formatarDinheiro(faltaCentavos / 100)}.`);
   if (metodo !== 'Dinheiro' && !comprovativoUri) throw new Error('Anexe o comprovativo do pagamento.');
   if (Platform.OS === 'web' && comprovativoUri?.startsWith('blob:')) {
     // Endereços blob: deixam de existir quando a página é recarregada; guardamos o conteúdo.
     comprovativoUri = await converterBlobUrlEmDataUrl(comprovativoUri);
   }
-  const pagamentoPendente = await db.getFirstAsync<{ id: number; valor: number }>(
-    `SELECT id, valor FROM pagamentos WHERE pedido_id = ? AND status = 'PENDENTE' LIMIT 1`,
-    pedidoId
-  );
-  if (pagamentoPendente) {
-    throw new Error('Já existe um pagamento aguardando análise. Aguarde a confirmação antes de enviar outro comprovativo.');
-  }
-  const resultado = await db.runAsync(
-    `INSERT INTO pagamentos (pedido_id, valor, metodo, referencia, data_criacao, tipo, status, comprovativo_nome, comprovativo_uri)
-     VALUES (?, ?, ?, ?, ?, ?, 'PENDENTE', ?, ?)`,
-    pedidoId, valor, metodo, referencia?.trim() || null, new Date().toISOString(), tipo, comprovativoNome ?? null, comprovativoUri ?? null
-  );
-  const syncChave = `pagamento-${resultado.lastInsertRowId}-${Date.now()}`;
-  await db.runAsync('UPDATE pagamentos SET sync_chave = ? WHERE id = ?', syncChave, resultado.lastInsertRowId);
-  const criado = await db.getFirstAsync<Pagamento>('SELECT * FROM pagamentos WHERE id = ?', resultado.lastInsertRowId);
+  // Verificação, gravação e chave de sincronização numa só transação: dois toques seguidos
+  // não criam dois pagamentos pendentes, e nenhum fica gravado sem chave.
+  let pagamentoId = 0;
+  await executarTransacaoLocal(async (transacao) => {
+    const pagamentoPendente = await transacao.getFirstAsync<{ id: number }>(
+      `SELECT id FROM pagamentos WHERE pedido_id = ? AND status = 'PENDENTE' LIMIT 1`,
+      pedidoId
+    );
+    if (pagamentoPendente) {
+      throw new Error('Já existe um pagamento aguardando análise. Aguarde a confirmação antes de enviar outro comprovativo.');
+    }
+    const resultado = await transacao.runAsync(
+      `INSERT INTO pagamentos (pedido_id, valor, metodo, referencia, data_criacao, tipo, status, comprovativo_nome, comprovativo_uri)
+       VALUES (?, ?, ?, ?, ?, ?, 'PENDENTE', ?, ?)`,
+      pedidoId, valor, metodo, referencia?.trim() || null, new Date().toISOString(), tipo, comprovativoNome ?? null, comprovativoUri ?? null
+    );
+    pagamentoId = resultado.lastInsertRowId;
+    await transacao.runAsync(
+      'UPDATE pagamentos SET sync_chave = ? WHERE id = ?',
+      `pagamento-${pagamentoId}-${Date.now()}`,
+      pagamentoId
+    );
+  });
+  const criado = await db.getFirstAsync<Pagamento>('SELECT * FROM pagamentos WHERE id = ?', pagamentoId);
   if (criado) {
     try {
       await sincronizarPagamentoLocal(criado, { propagarErrosDeCliente: true });
@@ -225,7 +225,7 @@ export async function confirmarPagamento(id: number) {
     if (pagamento.status !== 'PENDENTE') return;
     const agora = new Date().toISOString();
     await transacao.runAsync("UPDATE pagamentos SET status = 'CONFIRMADO', data_confirmacao = ? WHERE id = ?", agora, id);
-    await transacao.runAsync('UPDATE pedidos SET valor_pago = valor_pago + ? WHERE id = ?', pagamento.valor, pagamento.pedido_id);
+    await transacao.runAsync('UPDATE pedidos SET valor_pago = ROUND(valor_pago + ?, 2) WHERE id = ?', pagamento.valor, pagamento.pedido_id);
     await transacao.runAsync("UPDATE pagamentos SET sincronizacao_estado = 'PENDENTE' WHERE id = ?", id);
     pagamentoConfirmado = await transacao.getFirstAsync<Pagamento>('SELECT * FROM pagamentos WHERE id = ?', id);
   });
@@ -246,7 +246,7 @@ export async function confirmarPagamento(id: number) {
           id
         );
         await transacao.runAsync(
-          'UPDATE pedidos SET valor_pago = MAX(valor_pago - ?, 0) WHERE id = ?',
+          'UPDATE pedidos SET valor_pago = MAX(ROUND(valor_pago - ?, 2), 0) WHERE id = ?',
           atual.valor,
           atual.pedido_id
         );
@@ -260,9 +260,13 @@ export async function confirmarPagamento(id: number) {
 
 export async function rejeitarPagamento(id: number, motivo: string) {
   if (!motivo.trim()) throw new Error('Selecione ou informe o motivo da reprovação.');
-  const result = await db.runAsync("UPDATE pagamentos SET status = 'REJEITADO', motivo_rejeicao = ? WHERE id = ? AND status = 'PENDENTE'", motivo.trim(), id);
+  // Estado e marca de sincronização na mesma instrução: a rejeição nunca fica por enviar ao servidor.
+  const result = await db.runAsync(
+    "UPDATE pagamentos SET status = 'REJEITADO', motivo_rejeicao = ?, sincronizacao_estado = 'PENDENTE' WHERE id = ? AND status = 'PENDENTE'",
+    motivo.trim(),
+    id
+  );
   if (result.changes === 0) throw new Error('Pagamento não encontrado ou já analisado.');
-  await db.runAsync("UPDATE pagamentos SET sincronizacao_estado = 'PENDENTE' WHERE id = ?", id);
   const rejeitado = await db.getFirstAsync<Pagamento>('SELECT * FROM pagamentos WHERE id = ?', id);
   if (rejeitado) await sincronizarPagamentoLocal(rejeitado);
 }
@@ -294,7 +298,7 @@ export async function listarPagamentosPendentes() {
 }
 
 export async function contarPagamentosPendentes() {
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/$/, '');
+  const apiUrl = obterUrlApi();
   if (apiUrl) {
     const token = await obterTokenAdministrador();
     if (!token) throw new Error('Inicie sessão como administrador para consultar pagamentos pendentes.');

@@ -1,5 +1,6 @@
 import { db } from '../database/database';
 import { obterTokenAdministrador } from './adminAuthService';
+import { obterUrlApi } from '../utils/api';
 
 export type TipoSaida =
   | 'COMPRA_STOCK'
@@ -23,11 +24,6 @@ type DespesaRemota = {
   amountCents: number;
   createdAt: string;
 };
-
-function obterUrlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
-}
 
 async function requisitarRemoto<T>(
   path: string,

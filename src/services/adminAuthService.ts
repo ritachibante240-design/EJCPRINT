@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
+import { obterUrlApi as urlApi } from '../utils/api';
 
 const SESSION_KEY = 'ejc-print.admin-session';
 
@@ -36,11 +37,6 @@ async function removerSessao(chave: string): Promise<void> {
     return;
   }
   await SecureStore.deleteItemAsync(chave);
-}
-
-function urlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
 }
 
 async function mensagemDaResposta(resposta: Response) {

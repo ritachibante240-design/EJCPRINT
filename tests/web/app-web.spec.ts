@@ -140,8 +140,8 @@ async function criarPedidoCliente(page: Page, nome = 'Cliente de Teste') {
   await expect(page.getByText('documento-5mb.pdf')).toBeVisible();
   await page.getByPlaceholder('Número de páginas').fill('10');
   await page.getByText('Continuar', { exact: true }).last().click();
-  await page.getByPlaceholder('Nome Completo').fill(nome);
-  await page.getByPlaceholder('WhatsApp / contacto').fill('840000000');
+  await page.getByLabel('Nome completo').fill(nome);
+  await page.getByLabel('WhatsApp ou contacto').fill('840000000');
   return page.getByText('Confirmar pedido').last();
 }
 
@@ -154,16 +154,45 @@ async function entrarComoAdmin(page: Page) {
   await expect(page.getByText('Pedidos', { exact: true }).first()).toBeVisible();
 }
 
-test('a app abre e a base de dados local fica pronta', async ({ context, page }) => {
+test('a app abre sem carregar SQLite até entrar numa área que usa a base de dados', async ({ context, page }) => {
+  await simularApi(context);
+  const respostasWasm: import('@playwright/test').Response[] = [];
+  page.on('response', (resposta) => {
+    if (resposta.url().endsWith('.wasm')) respostasWasm.push(resposta);
+  });
+  const resposta = await page.goto('/');
+  await expect(page.getByText('Como deseja entrar?')).toBeVisible({ timeout: 30_000 });
+  expect(resposta?.headers()['cross-origin-embedder-policy']).toBe('credentialless');
+  expect(resposta?.headers()['cross-origin-opener-policy']).toBe('same-origin');
+  expect(await page.evaluate(() => window.crossOriginIsolated)).toBe(true);
+  expect(respostasWasm).toHaveLength(0);
+
+  await page.getByText('Continuar como cliente').first().click();
+  await page.getByText('Fazer pedido').click();
+  await expect(page.getByText('O que deseja fazer?')).toBeVisible({ timeout: 30_000 });
+  const respostaWasm = respostasWasm[0];
+  expect(respostaWasm?.status()).toBe(200);
+  expect(respostaWasm?.headers()['content-type']).toContain('application/wasm');
+});
+
+test('o estado vazio dos pedidos permite iniciar o primeiro pedido', async ({ context, page }) => {
   await simularApi(context);
   await page.goto('/');
-  await expect(page.getByText('Como deseja entrar?')).toBeVisible({ timeout: 30_000 });
+  await page.getByText('Continuar como cliente').first().click();
+  await page.getByText('Pedidos', { exact: true }).last().click();
+
+  await expect(page.getByText('Ainda não tem pedidos')).toBeVisible();
+  await page.getByRole('button', { name: 'Fazer o primeiro pedido' }).click();
+  await expect(page.getByText('O que deseja fazer?')).toBeVisible();
 });
 
 test('um segundo separador mostra "aberta noutra janela" e pode assumir a app', async ({ context, page }) => {
   await simularApi(context);
   await page.goto('/');
   await expect(page.getByText('Como deseja entrar?')).toBeVisible({ timeout: 30_000 });
+  await page.getByText('Continuar como cliente').first().click();
+  await page.getByText('Fazer pedido').click();
+  await expect(page.getByText('O que deseja fazer?')).toBeVisible({ timeout: 30_000 });
 
   const segunda = await context.newPage();
   await segunda.goto('/');
@@ -227,6 +256,9 @@ test('o pagamento é enviado logo, mesmo com um pedido antigo preso', async ({ c
   await page.getByText('Agora não').click();
   await (await criarPedidoCliente(page, 'Pedido novo')).click();
   await page.getByText('Pagar 50%').click();
+  await expect(page.getByRole('radio', { name: /Sinal de 50 por cento/ })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'M-Pesa' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByText('Valor a enviar')).toBeVisible();
   const [imagem] = await Promise.all([page.waitForEvent('filechooser'), page.getByText('Escolher imagem').click()]);
   await imagem.setFiles(COMPROVATIVO);
   await page.getByText(/Enviar comprovativo/).click();
@@ -397,8 +429,8 @@ test('fotocópia: o cliente é avisado para levar o original e o admin vê "Agua
   await page.getByPlaceholder('Número de páginas').fill('4');
   await page.getByText('Continuar', { exact: true }).last().click();
   await expect(page.getByText(aviso)).toBeVisible();
-  await page.getByPlaceholder('Nome Completo').fill('Cliente Fotocópia');
-  await page.getByPlaceholder('WhatsApp / contacto').fill('840000000');
+  await page.getByLabel('Nome completo').fill('Cliente Fotocópia');
+  await page.getByLabel('WhatsApp ou contacto').fill('840000000');
   await page.getByText('Confirmar pedido').last().click();
   await page.getByText('Agora não').click();
 
@@ -446,8 +478,8 @@ test('digitação: o cliente escolhe formato e entrega, o servidor recebe-os e o
   await page.getByText('Word (DOCX)').click();
   await page.getByText('WhatsApp', { exact: true }).click();
   await page.getByText('Continuar', { exact: true }).last().click();
-  await page.getByPlaceholder('Nome Completo').fill('Cliente Digitação');
-  await page.getByPlaceholder('WhatsApp / contacto').fill('840000000');
+  await page.getByLabel('Nome completo').fill('Cliente Digitação');
+  await page.getByLabel('WhatsApp ou contacto').fill('840000000');
   await page.getByText('Confirmar pedido').last().click();
   await page.getByText('Agora não').click();
 
@@ -512,8 +544,8 @@ test('PDF: as páginas são contadas sozinhas e o preço junta intervalo e pági
   await expect(page.getByText('Imprimir: páginas 2 a 5 (4 páginas)')).toBeVisible();
   await expect(page.getByText('A cores: 3 (Colorida simples)')).toBeVisible();
   await expect(page.getByText('14.00 MT')).toBeVisible();
-  await page.getByPlaceholder('Nome Completo').fill('Cliente Cores');
-  await page.getByPlaceholder('WhatsApp / contacto').fill('840000000');
+  await page.getByLabel('Nome completo').fill('Cliente Cores');
+  await page.getByLabel('WhatsApp ou contacto').fill('840000000');
   await page.getByText('Confirmar pedido').last().click();
   await page.getByText('Agora não').click();
 
@@ -541,8 +573,8 @@ test('Word: o cliente é avisado e o admin vê "confirmar páginas e formataçã
   await expect(page.getByText('Ficheiro Word:', { exact: false })).toBeVisible();
   await page.getByPlaceholder('Número de páginas').fill('2');
   await page.getByText('Continuar', { exact: true }).last().click();
-  await page.getByPlaceholder('Nome Completo').fill('Cliente Word');
-  await page.getByPlaceholder('WhatsApp / contacto').fill('840000000');
+  await page.getByLabel('Nome completo').fill('Cliente Word');
+  await page.getByLabel('WhatsApp ou contacto').fill('840000000');
   await page.getByText('Confirmar pedido').last().click();
   await page.getByText('Agora não').click();
 

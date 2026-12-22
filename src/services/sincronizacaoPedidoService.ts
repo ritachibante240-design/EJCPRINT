@@ -5,8 +5,9 @@ import { Platform } from 'react-native';
 import { obterTokenAdministrador } from './adminAuthService';
 import type { Pedido } from './pedidoService';
 import { ehDocumentoWeb, lerDocumentoWeb, removerDocumentoWeb } from '../utils/webDocumentStore';
+import { obterUrlApi } from '../utils/api';
+import { ESTADO_REMOTO_PARA_LOCAL, estadoRemotoDoLocal, type EstadoPedidoRemoto } from '../utils/estadoPedidoRemoto';
 
-type EstadoPedidoRemoto = 'RECEIVED' | 'PREPARING' | 'PRINTING' | 'READY_FOR_PICKUP' | 'DELIVERED' | 'CANCELLED';
 
 type PedidoRemoto = {
   id: string;
@@ -61,34 +62,11 @@ type EstadoClienteRemoto = {
   }[];
 };
 
-const estadoRemotoParaLocal: Record<EstadoPedidoRemoto, string> = {
-  RECEIVED: 'Pedido recebido',
-  PREPARING: 'Em preparação',
-  PRINTING: 'Em impressão',
-  READY_FOR_PICKUP: 'Pronto para levantamento',
-  DELIVERED: 'Entregue',
-  CANCELLED: 'Cancelado',
-};
-
-const estadoLocalParaRemoto: Record<string, EstadoPedidoRemoto> = {
-  'Pedido recebido': 'RECEIVED',
-  'Em preparação': 'PREPARING',
-  'Em impressão': 'PRINTING',
-  'Pronto para levantamento': 'READY_FOR_PICKUP',
-  Entregue: 'DELIVERED',
-  Cancelado: 'CANCELLED',
-};
-
 const estadoPagamentoRemotoParaLocal = {
   PENDING: 'PENDENTE',
   CONFIRMED: 'CONFIRMADO',
   REJECTED: 'REJEITADO',
 } as const;
-
-function obterUrlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
-}
 
 function mensagemErro(erro: unknown) {
   return erro instanceof Error ? erro.message.slice(0, 240) : 'Falha de sincronização.';
@@ -127,7 +105,7 @@ async function mensagemErroApi(resposta: Response) {
 
 async function enviarEstadoPedidoRemoto(apiUrl: string, pedido: Pedido, token: string) {
   if (!pedido.remoto_id) return;
-  const status = estadoLocalParaRemoto[pedido.estado];
+  const status = estadoRemotoDoLocal(pedido.estado);
   if (!status) throw new Error(`Estado de pedido não suportado: ${pedido.estado}.`);
 
   const resposta = await fetch(`${apiUrl}/orders/${pedido.remoto_id}/status`, {
@@ -290,7 +268,7 @@ async function guardarPedidoRemoto(pedido: PedidoRemoto) {
     pedido.id,
     syncChave
   );
-  const estado = estadoRemotoParaLocal[pedido.status];
+  const estado = ESTADO_REMOTO_PARA_LOCAL[pedido.status];
   const valorPago = (pedido.payments ?? [])
     .filter((pagamento) => pagamento.status === 'CONFIRMED')
     .reduce((total, pagamento) => total + pagamento.amountCents, 0) / 100;
@@ -550,7 +528,7 @@ async function sincronizarPedidosClienteAgora(apenasPedidoId?: number) {
         .reduce((total, pagamento) => total + pagamento.amountCents, 0) / 100;
       await transacao.runAsync(
         `UPDATE pedidos SET estado = ?, valor_pago = ?, numero = ${SQL_NUMERO_DO_SERVIDOR} WHERE id = ?`,
-        estadoRemotoParaLocal[remoto.status],
+        ESTADO_REMOTO_PARA_LOCAL[remoto.status],
         valorPagoRemoto,
         remoto.number ?? null,
         remoto.number ?? null,

@@ -49,6 +49,7 @@
     "web": "expo start --web",
     "deploy:web": "node scripts/deploy-web.mjs",
     "test:web": "playwright test",
+    "test": "node --experimental-strip-types --no-warnings --test \"tests/unit/*.test.ts\"",
     "lint": "expo lint",
     "migrate:local-db": "node scripts/migrate-local-db.mjs"
   },

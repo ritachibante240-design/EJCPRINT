@@ -1,10 +1,6 @@
 import { db } from '../database/database';
 import { obterTokenAdministrador } from './adminAuthService';
-
-function obterUrlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
-}
+import { obterUrlApi } from '../utils/api';
 
 async function fetchRemoto<T>(path: string): Promise<T | null> {
   const api = obterUrlApi();

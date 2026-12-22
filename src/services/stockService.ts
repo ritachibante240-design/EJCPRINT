@@ -1,10 +1,6 @@
 import { db } from '../database/database';
 import { obterTokenAdministrador } from './adminAuthService';
-
-function obterUrlApi() {
-  const url = process.env.EXPO_PUBLIC_API_URL?.trim();
-  return url ? url.replace(/\/$/, '') : null;
-}
+import { obterUrlApi } from '../utils/api';
 
 async function fetchRemoto<T>(path: string, init?: RequestInit, obrigatorio = false): Promise<T | null> {
   const api = obterUrlApi();
@@ -44,6 +40,32 @@ async function fetchRemoto<T>(path: string, init?: RequestInit, obrigatorio = fa
 async function exigirStockRemoto<T>(path: string, init: RequestInit): Promise<T> {
   const resultado = await fetchRemoto<T>(path, init, true);
   if (resultado === null) throw new Error('O backend não devolveu o stock atualizado.');
+  return resultado;
+}
+
+// Se uma operação falhar (por exemplo, a internet cai depois de o servidor já ter gravado),
+// repetir exatamente a mesma operação reutiliza a mesma referência. O servidor reconhece-a
+// e não regista a compra ou o ajuste duas vezes. Depois de um sucesso, a operação seguinte
+// recebe uma referência nova.
+const referenciasPendentes = new Map<string, string>();
+
+async function enviarOperacaoStock<T>(
+  prefixo: string,
+  caminho: string,
+  corpo: Record<string, unknown>
+): Promise<T> {
+  const chave = `${caminho}|${JSON.stringify(corpo)}`;
+  let externalReference = referenciasPendentes.get(chave);
+  if (!externalReference) {
+    externalReference = `${prefixo}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    referenciasPendentes.set(chave, externalReference);
+  }
+  const resultado = await exigirStockRemoto<T>(caminho, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...corpo, externalReference }),
+  });
+  referenciasPendentes.delete(chave);
   return resultado;
 }
 
@@ -123,17 +145,12 @@ export async function criarItemStock(
     throw new Error('As quantidades de folhas devem ser números inteiros.');
   }
 
-  const itemRemoto = await exigirStockRemoto<any>('/inventory/items', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: ehPapelA4 ? 'Papel A4' : nome.trim(),
-      category: ehPapelA4 ? 'Papel' : ehTintaEpson ? 'Tinta' : categoria.trim(),
-      unit: ehPapelA4 ? 'folhas' : ehTintaEpson ? 'frascos' : unidade.trim(),
-      quantity: quantidade,
-      minimumQuantity: stockMinimo,
-      externalReference: `stock-create-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const itemRemoto = await enviarOperacaoStock<any>('stock-create', '/inventory/items', {
+    name: ehPapelA4 ? 'Papel A4' : nome.trim(),
+    category: ehPapelA4 ? 'Papel' : ehTintaEpson ? 'Tinta' : categoria.trim(),
+    unit: ehPapelA4 ? 'folhas' : ehTintaEpson ? 'frascos' : unidade.trim(),
+    quantity: quantidade,
+    minimumQuantity: stockMinimo,
   });
   return normalizarItemRemoto(itemRemoto);
 }
@@ -163,15 +180,10 @@ export async function adicionarStock(
   quantidade: number
 ) {
   if (!Number.isFinite(quantidade) || quantidade <= 0) throw new Error('Quantidade inválida.');
-  const item = await exigirStockRemoto<any>(`/inventory/items/${id}/adjustments`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      direction: 'ADD',
-      quantity: quantidade,
-      reason: 'Adição manual de stock',
-      externalReference: `stock-add-${id}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const item = await enviarOperacaoStock<any>('stock-add', `/inventory/items/${id}/adjustments`, {
+    direction: 'ADD',
+    quantity: quantidade,
+    reason: 'Adição manual de stock',
   });
   return normalizarItemRemoto(item);
 }
@@ -205,14 +217,9 @@ export async function registrarCompraStock(
     throw new Error('O valor da compra é inválido.');
   }
 
-  const compraRemota = await exigirStockRemoto<any>(`/inventory/items/${stockId}/purchases`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      quantity: quantidade,
-      amountCents: valorCentavos,
-      externalReference: `purchase-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const compraRemota = await enviarOperacaoStock<any>('purchase', `/inventory/items/${stockId}/purchases`, {
+    quantity: quantidade,
+    amountCents: valorCentavos,
   });
   return normalizarItemRemoto(compraRemota);
 }
@@ -226,15 +233,10 @@ export async function removerStock(
     throw new Error('Quantidade inválida.');
   }
 
-  const remocaoRemota = await exigirStockRemoto<any>(`/inventory/items/${id}/adjustments`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      direction: 'REMOVE',
-      quantity: quantidade,
-      reason: motivo ? `Saída manual: ${motivo}` : 'Saída manual de stock',
-      externalReference: `stock-remove-${id}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const remocaoRemota = await enviarOperacaoStock<any>('stock-remove', `/inventory/items/${id}/adjustments`, {
+    direction: 'REMOVE',
+    quantity: quantidade,
+    reason: motivo ? `Saída manual: ${motivo}` : 'Saída manual de stock',
   });
   return normalizarItemRemoto(remocaoRemota);
 }
@@ -248,15 +250,10 @@ export async function ajustarQuantidadeStock(
     throw new Error('A quantidade não pode ser negativa.');
   }
 
-  const ajusteRemoto = await exigirStockRemoto<any>(`/inventory/items/${stockId}/adjustments`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      direction: 'SET',
-      quantity: novaQuantidade,
-      reason: motivo.trim() || 'Ajuste de inventário',
-      externalReference: `stock-adjust-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const ajusteRemoto = await enviarOperacaoStock<any>('stock-adjust', `/inventory/items/${stockId}/adjustments`, {
+    direction: 'SET',
+    quantity: novaQuantidade,
+    reason: motivo.trim() || 'Ajuste de inventário',
   });
   return normalizarItemRemoto(ajusteRemoto);
 }
@@ -269,13 +266,8 @@ export async function definirCustoInicialStock(
     throw new Error('Informe o valor real do stock existente.');
   }
 
-  const custoRemoto = await exigirStockRemoto<any>(`/inventory/items/${stockId}/initial-cost`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      amountCents: Math.round((valorTotalStock + Number.EPSILON) * 100),
-      externalReference: `stock-initial-cost-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const custoRemoto = await enviarOperacaoStock<any>('stock-initial-cost', `/inventory/items/${stockId}/initial-cost`, {
+    amountCents: Math.round((valorTotalStock + Number.EPSILON) * 100),
   });
   return normalizarItemRemoto(custoRemoto);
 }
@@ -292,13 +284,8 @@ export async function definirCustoUnitarioStock(
     throw new Error('O custo unitário informado é demasiado elevado.');
   }
 
-  const custoRemoto = await exigirStockRemoto<any>(`/inventory/items/${stockId}/unit-cost`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      unitCostCents,
-      externalReference: `stock-unit-cost-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const custoRemoto = await enviarOperacaoStock<any>('stock-unit-cost', `/inventory/items/${stockId}/unit-cost`, {
+    unitCostCents,
   });
   return normalizarItemRemoto(custoRemoto);
 }
@@ -324,15 +311,10 @@ export async function configurarStockTinta(
     throw new Error('O custo por frasco é demasiado elevado.');
   }
 
-  const item = await exigirStockRemoto<any>(`/inventory/items/${stockId}/ink-stock`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      quantity: quantidadeFrascos,
-      minimumQuantity: minimoFrascos,
-      unitCostCents,
-      externalReference: `ink-stock-config-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const item = await enviarOperacaoStock<any>('ink-stock-config', `/inventory/items/${stockId}/ink-stock`, {
+    quantity: quantidadeFrascos,
+    minimumQuantity: minimoFrascos,
+    unitCostCents,
   });
   return normalizarItemRemoto(item);
 }
@@ -385,13 +367,7 @@ export async function listarOpcoesEspiralEncadernacao(pedidoRemotoId: string) {
 }
 
 export async function aplicarCustosPadraoImpressao() {
-  const resultado = await exigirStockRemoto<any[]>('/inventory/cost-calculator/apply-defaults', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      externalReference: `print-cost-defaults-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
-  });
+  const resultado = await enviarOperacaoStock<any[]>('print-cost-defaults', '/inventory/cost-calculator/apply-defaults', {});
   return resultado.map(normalizarItemRemoto);
 }
 
@@ -423,15 +399,10 @@ export async function registrarDesperdicio(
     pedidoRemotoId = pedido.remoto_id;
   }
 
-  const desperdicioRemoto = await exigirStockRemoto<any>(`/inventory/items/${stockId}/waste`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      quantity: quantidade,
-      reason: motivo.trim(),
-      orderId: pedidoRemotoId,
-      externalReference: `stock-waste-${stockId}-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-    }),
+  const desperdicioRemoto = await enviarOperacaoStock<any>('stock-waste', `/inventory/items/${stockId}/waste`, {
+    quantity: quantidade,
+    reason: motivo.trim(),
+    orderId: pedidoRemotoId,
   });
   return normalizarItemRemoto(desperdicioRemoto);
 }

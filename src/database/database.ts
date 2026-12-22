@@ -434,9 +434,11 @@ export async function iniciarBancoDados() {
     await executarTransacaoLocal(async (transacao) => {
       const duplicados = await transacao.getAllAsync<{
         id: number;
+        quantidade: number;
+        unidade: string;
       }>(
         `
-          SELECT id
+          SELECT id, quantidade, unidade
           FROM stock
           WHERE LOWER(TRIM(nome)) IN (LOWER(?), LOWER(?))
             AND id != ?
@@ -447,6 +449,28 @@ export async function iniciarBancoDados() {
       );
 
       for (const duplicado of duplicados) {
+        // Antes, o item duplicado era apagado e a sua quantidade perdia-se.
+        // Agora a quantidade passa para o Papel A4 (1 resma = 500 folhas).
+        // Se a unidade não for folhas nem resmas, o item fica como está.
+        const unidade = (duplicado.unidade ?? '').trim().toLowerCase();
+        const fator = unidade.startsWith('folha') ? 1 : unidade.startsWith('resma') ? 500 : null;
+        if (fator === null) continue;
+        const folhas = Math.round(Number(duplicado.quantidade ?? 0) * fator);
+        if (folhas > 0) {
+          await transacao.runAsync(
+            'UPDATE stock SET quantidade = quantidade + ?, data_atualizacao = ? WHERE id = ?',
+            folhas,
+            new Date().toISOString(),
+            papelA4.id
+          );
+        }
+
+        await transacao.runAsync(
+          'UPDATE compras_stock SET stock_id = ? WHERE stock_id = ?',
+          papelA4.id,
+          duplicado.id
+        );
+
         await transacao.runAsync(
           `
             UPDATE movimentos_stock

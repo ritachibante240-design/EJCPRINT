@@ -132,34 +132,58 @@ export default function PagamentoModal({ visible, pedidoId, numeroPedido, client
           style={ecraLargo ? styles.scrollLargo : undefined}
           contentContainerStyle={[styles.content, ecraLargo && styles.contentLargo]}
         >
-          <Text style={styles.title}>Pagamento do pedido</Text>
-          <Text style={styles.subtitle}>
-            {numeroPedido}
-            {cliente ? ` • ${cliente}` : ""}
-          </Text>
-          <Text style={styles.label}>O que deseja pagar?</Text>
+          <View style={styles.header}>
+            <View style={styles.headerIcon}>
+              <Ionicons name="card-outline" size={22} color={colors.brand} />
+            </View>
+            <View style={styles.headerText}>
+              <Text style={styles.title}>Pagamento do pedido</Text>
+              <Text style={styles.subtitle}>
+                {numeroPedido}
+                {cliente ? ` • ${cliente}` : ""}
+              </Text>
+            </View>
+            <Pressable
+              style={styles.closeButton}
+              onPress={fechar}
+              accessibilityRole="button"
+              accessibilityLabel="Fechar pagamento"
+            >
+              <Ionicons name="close" size={21} color={colors.brand} />
+            </Pressable>
+          </View>
+          <Text style={styles.label}>Escolha o valor a pagar</Text>
           <View style={styles.row}>
             <Pressable
               style={[styles.option, tipo === "SINAL" && styles.selected]}
               onPress={() => setTipo("SINAL")}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: tipo === "SINAL" }}
+              aria-checked={tipo === "SINAL"}
+              accessibilityLabel={`Sinal de 50 por cento, ${formatarDinheiro(totalSeguro / 2)}`}
             >
-              <Text>
-                Sinal{"\n"}
-                {formatarDinheiro(totalSeguro / 2)}
-              </Text>
+              <Text style={styles.optionTitle}>Sinal</Text>
+              <Text style={styles.optionDescription}>50% do total</Text>
+              <Text style={styles.optionValue}>{formatarDinheiro(totalSeguro / 2)}</Text>
             </Pressable>
             <Pressable
               style={[styles.option, tipo === "TOTAL" && styles.selected]}
               onPress={() => setTipo("TOTAL")}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: tipo === "TOTAL" }}
+              aria-checked={tipo === "TOTAL"}
+              accessibilityLabel={`Pagamento total, ${formatarDinheiro(totalSeguro)}`}
             >
-              <Text>
-                Total{"\n"}
-                {formatarDinheiro(totalSeguro)}
-              </Text>
+              <Text style={styles.optionTitle}>Total</Text>
+              <Text style={styles.optionDescription}>Pedido completo</Text>
+              <Text style={styles.optionValue}>{formatarDinheiro(totalSeguro)}</Text>
             </Pressable>
           </View>
-          <Text style={styles.amount}>Valor: {formatarDinheiro(valor)}</Text>
-          <Text style={styles.label}>Método</Text>
+          <View style={styles.amountSummary}>
+            <Text style={styles.amountLabel}>Valor a enviar</Text>
+            <Text style={styles.amount}>{formatarDinheiro(valor)}</Text>
+          </View>
+          <Text style={styles.label}>Método de pagamento</Text>
           <View style={styles.row}>
             {(
               ["M-Pesa", "e-Mola", "Transferência"] as MetodoPagamento[]
@@ -167,6 +191,10 @@ export default function PagamentoModal({ visible, pedidoId, numeroPedido, client
               <Pressable
                 key={m}
                 style={[styles.method, metodo === m && styles.selected]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: metodo === m }}
+                aria-checked={metodo === m}
+                accessibilityLabel={m}
                 onPress={() => {
                   setMetodo(m);
                   setNumeroCopiado(false);
@@ -202,15 +230,27 @@ export default function PagamentoModal({ visible, pedidoId, numeroPedido, client
               </Text>
             </View>
           )}
-          <Text style={styles.label}>Comprovativo</Text>
-          <Text style={styles.hint}>Imagem (JPG ou PNG) ou PDF, com até 5 MB.</Text>
+          <Text style={styles.label}>Anexe o comprovativo</Text>
+          <Text style={styles.hint}>Imagem (JPG ou PNG) ou PDF, até 5 MB.</Text>
           <View style={styles.row}>
             {Platform.OS !== 'web' && (
-              <Pressable style={styles.button} onPress={() => escolher(true)}>
+              <Pressable
+                style={styles.button}
+                onPress={() => escolher(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Tirar foto do comprovativo"
+              >
+                <Ionicons name="camera-outline" size={19} color={colors.brand} />
                 <Text>Tirar foto</Text>
               </Pressable>
             )}
-            <Pressable style={styles.button} onPress={() => escolher(false)}>
+            <Pressable
+              style={styles.button}
+              onPress={() => escolher(false)}
+              accessibilityRole="button"
+              accessibilityLabel={Platform.OS === 'web' ? 'Escolher imagem do comprovativo' : 'Escolher imagem da galeria'}
+            >
+              <Ionicons name="image-outline" size={19} color={colors.brand} />
               <Text>{Platform.OS === 'web' ? 'Escolher imagem' : 'Galeria'}</Text>
             </Pressable>
           </View>
@@ -218,7 +258,10 @@ export default function PagamentoModal({ visible, pedidoId, numeroPedido, client
             <Pressable
               style={[styles.button, styles.pdfButton]}
               onPress={escolherPdf}
+              accessibilityRole="button"
+              accessibilityLabel="Anexar comprovativo em PDF"
             >
+              <Ionicons name="document-attach-outline" size={19} color={colors.brand} />
               <Text>Anexar PDF (máx. 5 MB)</Text>
             </Pressable>
           </View>
@@ -237,6 +280,7 @@ export default function PagamentoModal({ visible, pedidoId, numeroPedido, client
                 {nome ?? 'Comprovativo selecionado'}
               </Text>
               <Pressable
+                style={styles.removeAttachmentButton}
                 onPress={() => {
                   setUri(null);
                   setNome(null);
@@ -291,32 +335,69 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
   },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginBottom: spacing.sm },
+  headerIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.md,
+    backgroundColor: colors.brandSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerText: { flex: 1, minWidth: 0 },
+  closeButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radii.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   title: { color: colors.brand, fontSize: 23, fontWeight: fontWeights.bold },
-  subtitle: { color: colors.muted, marginTop: spacing.xs, marginBottom: 18 },
-  hint: { color: colors.muted, fontSize: 13, marginTop: -4, marginBottom: spacing.sm },
+  subtitle: { color: colors.muted, fontSize: 13, marginTop: spacing.xs },
+  hint: { color: colors.text, fontSize: 13, lineHeight: 19, marginTop: -4, marginBottom: spacing.sm },
   label: {
     color: colors.text,
     fontWeight: fontWeights.bold,
-    marginTop: 14,
+    marginTop: spacing.lg,
     marginBottom: spacing.sm,
   },
   row: { flexDirection: "row", flexWrap: "wrap", gap: 9 },
   option: {
     flex: 1,
-    backgroundColor: "#FFF",
-    padding: 15,
+    minWidth: 130,
+    backgroundColor: colors.surface,
+    padding: spacing.md,
     borderRadius: radii.md,
     borderWidth: 1,
     borderColor: colors.border,
   },
+  optionTitle: { color: colors.brand, fontSize: 15, fontWeight: fontWeights.bold },
+  optionDescription: { color: colors.text, fontSize: 12, marginTop: 3 },
+  optionValue: { color: colors.brand, fontSize: 16, fontWeight: fontWeights.bold, marginTop: spacing.sm },
   method: {
-    backgroundColor: "#FFF",
-    padding: spacing.md,
+    minHeight: 48,
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.sm,
     borderWidth: 1,
     borderColor: colors.border,
   },
   selected: { borderColor: colors.brand, backgroundColor: colors.brandSoft },
+  amountSummary: {
+    backgroundColor: colors.brandSoft,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  amountLabel: { color: colors.text, fontWeight: fontWeights.semibold },
   paymentNumber: {
     backgroundColor: colors.brandSoft,
     borderRadius: radii.sm,
@@ -351,14 +432,20 @@ const styles = StyleSheet.create({
   },
   button: {
     flex: 1,
-    backgroundColor: "#FFF",
+    minWidth: 130,
+    minHeight: 50,
+    backgroundColor: colors.surface,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 14,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     borderRadius: 11,
+    flexDirection: 'row',
+    gap: spacing.sm,
     alignItems: "center",
+    justifyContent: 'center',
   },
-  pdfButton: { borderColor: colors.subtle },
+  pdfButton: { borderColor: colors.border },
   pdfPreview: {
     backgroundColor: colors.surface,
     borderRadius: radii.md,
@@ -380,6 +467,7 @@ const styles = StyleSheet.create({
   },
   attachmentName: { color: colors.text, flex: 1, fontSize: 12 },
   removeAttachment: { color: colors.danger, fontWeight: fontWeights.semibold, fontSize: 12 },
+  removeAttachmentButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.xs },
   send: {
     backgroundColor: colors.brand,
     minHeight: 52,
