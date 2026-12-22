@@ -125,7 +125,7 @@ export class AuthService {
 
   verifyAdminToken(token: string): AdminSession {
     const [encodedPayload, signature] = token.split('.');
-    if (!encodedPayload || !signature || signature !== this.signature(encodedPayload)) {
+    if (!encodedPayload || !signature || !this.assinaturasIguais(signature, this.signature(encodedPayload))) {
       throw new UnauthorizedException('Sessão de administrador inválida.');
     }
 
@@ -138,6 +138,24 @@ export class AuthService {
     } catch (error) {
       if (error instanceof UnauthorizedException) throw error;
       throw new UnauthorizedException('Sessão de administrador inválida.');
+    }
+  }
+
+  // Confirma que a sessão ainda é válida contra a base de dados. Ao trocar a
+  // palavra-passe, o número de sessão (sessionVersion) é incrementado, o que
+  // invalida de imediato todos os tokens antigos. O administrador por variáveis
+  // de ambiente (sub = email) não tem registo na base de dados, por isso é aceite.
+  async assertSessaoValida(payload: AdminSession): Promise<void> {
+    if (payload.sub.includes('@')) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id: payload.sub },
+      select: { sessionVersion: true, role: true },
+    });
+    if (!user || user.role !== 'ADMIN') {
+      throw new UnauthorizedException('Sessão de administrador inválida.');
+    }
+    if ((payload.sessionVersion ?? 0) !== user.sessionVersion) {
+      throw new UnauthorizedException('Sessão de administrador expirada. Inicie sessão novamente.');
     }
   }
 
@@ -159,6 +177,14 @@ export class AuthService {
   private sign(payload: AdminSession) {
     const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
     return `${encoded}.${this.signature(encoded)}`;
+  }
+
+  // Comparação à prova de "timing": não revela, pelo tempo de resposta, quantos
+  // caracteres da assinatura estão certos.
+  private assinaturasIguais(a: string, b: string) {
+    const ba = Buffer.from(a);
+    const bb = Buffer.from(b);
+    return ba.length === bb.length && timingSafeEqual(ba, bb);
   }
 
   private signature(encodedPayload: string) {

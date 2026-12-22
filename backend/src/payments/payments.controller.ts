@@ -1,5 +1,6 @@
 import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Req, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { memoryStorage } from 'multer';
 import { Response } from 'express';
 import { AdminAuthGuard, AdminAuthenticatedRequest } from '../auth/admin-auth.guard';
@@ -9,6 +10,8 @@ import { RejectPaymentDto } from './dto/reject-payment.dto';
 @Controller('payments')
 export class PaymentsController {
   constructor(private readonly service: PaymentsService) {}
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
   @Post()
   @UseInterceptors(FileInterceptor('proof', {
     storage: memoryStorage(),
